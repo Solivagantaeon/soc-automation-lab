@@ -32,9 +32,9 @@
 
 ## The problem
 
-A hospital emergency room cannot let every patient see a doctor in order of arrival. A triage nurse checks each one first and sends the urgent cases ahead. A SOC has the same problem with alerts. A SIEM produces far more alerts than analysts can check, and most of them are repeats, known-good activity or low-value noise. When analysts are buried in noise, they start to miss the alerts that matter. This is called **alert fatigue**.
+A Wazuh alert contains the rule that fired and the raw event. It does not say whether a file hash is known malware, whether a destination IP is reported for abuse, or whether the same alert fired a minute earlier. To answer that, an analyst queries MISP, runs Cortex analyzers and checks which host is affected, by hand, for every alert. Many alerts turn out to be repeats or benign activity: package installs, web scanners, scheduled Windows tasks.
 
-This project automates the triage step. Every alert is enriched and scored before a person sees it. Alerts that are clearly harmless are closed with a written reason, and an analyst gets fewer alerts, each one with its evidence already attached.
+The pipeline runs these lookups before an analyst sees the alert. Repeats are dropped, external indicators are checked in MISP and Cortex, and the result is scored and recorded. An alert is closed automatically only when the lookups give a clear benign result on a host that allows it. Every other alert reaches TheHive with the lookup results attached.
 
 ## How it works
 
