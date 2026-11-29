@@ -27,7 +27,7 @@ except `<description>`).
 | 100921 | 12 | Executable in the user's `AppData\Local\Temp` opened an outbound connection to a non-private address (Sysmon EID 3), T1105 | renamed `curl.exe` in `%TEMP%` connecting to a public address | [PoC scenario 2](../../../docs/validation/poc-live-workflow.md), [alert](../../../docs/images/wazuh/92-s2-alert-100921.png) |
 
 Rules 100910, 100911 and 100921 have level 12 or higher, so the `custom-n8n` integration (`<level>12</level>`)
-forwards them to n8n.\
+forwards them to n8n.
 
 ## Noise reduction (`local_rules_noise_reduction.xml`)
 
