@@ -440,6 +440,49 @@ The first run (execution 16669, Wazuh alert `1794752368.37304554`, 15:19) on wor
 
 The second run used a ten-second initial wait. This let the reports finish together on that run. The [follow-up for #93](regression-after-bug-fixes.md#93-one-decision-per-alert) records the later loop change and the runs that exercised delayed reports.
 
+## Re-run on 28 November 2026
+
+After the lab workflow was synchronized with this repository (node code, Scoring 0.2.3, renamed nodes), we ran the chain again for 13 minutes (15:52–16:05). We copied jQuery to the web root, scanned the web server from Kali, uploaded the EICAR test file through DVWA twice under two names, and ran the scenario 2 commands on SOC-WIN10-01. Both integration blocks were active: level 12 and above, plus rules 31103, 31106, 31151, 550 and 554.
+
+![Wazuh Discover during the re-run](../images/wazuh/105-session-discover.png)
+
+*Wazuh raised 1,199 alerts on the three hosts in 13 minutes. Most of them never reached n8n because of the forwarding filter.*
+
+![TheHive alerts created during the re-run](../images/thehive/105-session-alert-list.png)
+
+*Eight of them reached an analyst in TheHive. 15 alerts were forwarded to n8n in total.*
+
+| Event | Execution | Outcome |
+|---|---|---|
+| jQuery copied to the web root (rule 554) | 16854, 45 s: CIRCL knows both hashes, score 0 | `closed`, recorded in `SOC_Audit` |
+| Web scan from Kali (rule 31101, level 5) | not forwarded, below the filter | stays in Wazuh |
+| EICAR uploaded through DVWA (rule 554) | 16855, 47 s: Team Cymru MHR detects the hash | `malicious`, TheHive alert `~410251336` with three hashes |
+| The same file uploaded again as `report-copy.com` | 16866, 1.6 s: same hash, same deduplication key | dropped as a duplicate |
+| Windows Scheduled Diagnostics wrote scripts to a Temp folder (rule 92213, level 15) | 16856–16860 and 16865, 1–4 s each: no external indicator to check | `analyst_review` for 6 alerts, 4 repeats dropped |
+| PowerShell wrote its policy-test script to Temp (rule 92213) | 16867, 2.2 s | `analyst_review`; `updater.exe` (16868) dropped as a repeat of the same process |
+
+![n8n execution for the EICAR file](../images/n8n/105-eicar-execution.png)
+
+*Only the hash analyzers ran, because the alert had no external IP, domain or URL.*
+
+![TheHive alert for the EICAR file](../images/thehive/105-eicar-malicious-alert.png)
+
+![TheHive alert sent for review](../images/thehive/105-analyst-review-alert.png)
+
+*An alert sent for review: a Windows diagnostics script in Temp. The user name is blurred.*
+
+![SOC_Audit row for the closed jQuery alert](../images/n8n/105-audit-closed-row.png)
+
+![n8n executions: full analysis and duplicates](../images/n8n/105-executions-dedup.png)
+
+*A full analysis with Cortex took 45–47 seconds. A duplicate stopped at the deduplication step in 0.1–1.6 seconds.*
+
+### Notes
+
+- **Scenario 2 did not fire.** `updater.exe` connected to 8.8.8.8 (Suricata saw the TLS certificate), but no Sysmon network event (event ID 3) reached Wazuh, so rule 100921 did not match. The cause on SOC-WIN10-01 is still open.
+- **Windows Scheduled Diagnostics is a false-positive source for rule 92213.** `taskhostw.exe` and `sdiagnhost.exe` write troubleshooting scripts (`CL_Utility.ps1`, `RS_*.ps1`, `__PSScriptPolicyTest_*.ps1`) to a Temp folder. Each file has a different name, so deduplication does not group them. With no external indicator to check, the workflow correctly refused to close them. The fix belongs in the Wazuh rules (an exception for these parent processes), not in the workflow.
+- **The repeat of `updater.exe` was dropped as a duplicate of the PowerShell script alert,** because both alerts have the same rule, host and process (`powershell.exe`) and no external indicator.
+
 ## Related
 
 - [Regression checks and a template for future fixes](regression-after-bug-fixes.md)

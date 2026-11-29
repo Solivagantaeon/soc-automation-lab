@@ -2,16 +2,22 @@
 
 **An open-source SOC pipeline that checks every high-severity alert against threat intelligence, scores it, and decides whether to close it with a written reason or hand it to an analyst. A human makes the final call.**
 
-
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Wazuh 4.14](https://img.shields.io/badge/SIEM-Wazuh_4.14-1f6feb)
 ![n8n](https://img.shields.io/badge/SOAR-n8n_2.44-ea4b71)
 ![TheHive](https://img.shields.io/badge/cases-TheHive_5.8-f5a623)
 ![MISP and Cortex](https://img.shields.io/badge/threat_intel-MISP_%2B_Cortex-2ea44f)
 
-![One live alert through the n8n triage workflow](docs/images/n8n/92-s2-execution.png)
+![The n8n triage workflow, from the Wazuh alert to the decision](docs/images/n8n/105-workflow-overview.png)
 
-<sub>One live alert going through the workflow (proof of concept, scenario 2). The alert is received and checked for duplicates (1), looked up in MISP (2) and AbuseIPDB (3), then scored and routed to an analyst (4). It ends up in TheHive with all the evidence attached (5).</sub>
+<sub>The triage workflow in n8n: receive the alert and drop duplicates, look up external indicators in MISP and five Cortex analyzers, score, decide.</sub>
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/n8n/105-tile-closed.png" alt="An alert closed automatically, with the reason in the audit table"><br><sub>When every source answers and nothing points to a threat, the alert is closed automatically. The score, verdict and reason go to an audit table.</sub></td>
+<td width="33%" valign="top"><img src="docs/images/thehive/105-tile-escalated.png" alt="A TheHive alert with the decision, the reason and the evidence"><br><sub>Otherwise the analyst gets a TheHive alert that says why, with every MISP and Cortex result attached.</sub></td>
+<td width="33%" valign="top"><img src="docs/images/n8n/105-tile-dedup.png" alt="A repeated alert stops at the duplicate check"><br><sub>A repeat of the same alert within 7 minutes stops at the first check, before any lookup.</sub></td>
+</tr>
+</table>
 
 **In short**
 
@@ -184,7 +190,7 @@ All addresses are private lab ranges. The lab setup is in [`infrastructure/lab-s
 | 31 October 2026 | First complete run: a web attack from Kali raised a Wazuh alert that went through MISP and Cortex into TheHive ([report](docs/validation/e2e-first-run.md)). |
 | November 2026 | The team built the workflow stage by stage, one owner per stage ([ADR 0003](docs/decisions/0003-n8n-triage-workflow.md)). |
 | 14–15 November 2026 | Live proof of concept with all three outcomes, followed by fixes and regression tests. |
-
+| 28 November 2026 | Lab workflow synchronized with the repository and re-tested ([report](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026)). |
 
 ## Next steps
 
