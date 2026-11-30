@@ -1,15 +1,6 @@
 # Metrics
 
-How we prove the reduction. One CSV per measurement run, e.g. `2026-10-30_baseline.csv`:
-
-```
-stage,alert_count,notes
-raw,1000,24h window, all agents
-after_dedup,250,
-after_grouping,80,
-after_enrichment,30,
-incidents_for_analyst,10,
-```
+The [30 October baseline](2026-10-30_baseline.csv) records 167,089 Wazuh alerts over 24 hours. Each baseline or comparison-day CSV records the `raw` stage. The companion `-by-rule` files break down the count by agent, rule ID and level.
 
 Always note the time window, agents included and rule-set version, so runs are comparable.
 
@@ -101,9 +92,6 @@ attack scenario) — kept here to show what a normal day looks like, and how muc
 
 Median of the six normal days: ~655 alerts/24h (range 357–1766).
 
-## Open item
+## Counts at each stage
 
-Where `custom-n8n`'s rule_id filtering (see above) fits in the `stage` column for the
-after-run funnel is not yet decided — rules 31101/31516 are dropped before n8n ever
-sees them, which may warrant its own stage between `raw` and `after_dedup` rather than
-being folded into an existing one. TBD once the after-run pipeline is finalised.
+Count Wazuh alerts, forwarded alerts and TheHive alerts separately. The gap between the first two counts comes from the Wazuh forwarding filter. The [28 November rerun](../docs/validation/poc-live-workflow.md#re-run-on-28-november-2026) records those counts for a separate lab session.

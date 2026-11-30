@@ -76,9 +76,8 @@ First working end-to-end test (Wazuh → n8n → MISP/Cortex → TheHive): [`doc
 [`workflows/soc-wazuh-alert-triage.json`](workflows/soc-wazuh-alert-triage.json) is the export of `SOC - Wazuh alert triage`.
 How each node works and why: [`docs/runbooks/n8n-triage.md`](../../docs/runbooks/n8n-triage.md).
 
-> **No dry-run mode.** Once published, the workflow creates real alerts in TheHive and sends external observables
-> to online Cortex analyzers (AbuseIPDB, Maltiverse, VirusTotal, Team Cymru, CIRCL). Test it with the test URL
-> (step 6) before you publish it.
+> **Test executions use the selected credentials.** The test URL can create alerts in TheHive and send eligible
+> observables to the Cortex analyzers. Use lab inputs when testing an import.
 
 The export contains no credentials, pinned data or instance ID, and it is imported inactive.
 Data table IDs and Cortex analyzer IDs belong to the lab instance, so steps 3 and 4 select them again.
@@ -128,14 +127,13 @@ An agent missing from `soc_asset_inventory` is never closed automatically - its 
 **5. Point Wazuh at the webhook.** Copy the **production URL** from the `Webhook` node into `<hook_url>` of the
 `custom-n8n` integration on the Wazuh manager (`ossec.conf`), restart the manager.
 
-**6. Test before publishing.** On the canvas click *Execute workflow* (it waits for a test event) and send a sample
-alert to the **test URL** (`/webhook-test/…`). *Listen for test event* inside the opened `Webhook` node runs only that
-node. `<n8n-host>` must be a name Caddy serves (`n8n.lab` or the VM's IP address): any other host name, including
-`127.0.0.1` on the VM itself, gets an empty `200` from Caddy and never reaches n8n. Keep the token out of the shell
-history - read it from a file:
+**6. Test before publishing.** On the canvas click *Execute workflow* and send a sample alert to the **test URL**
+(`/webhook-test/…`). Use a hostname or IP configured in Caddy. A request to `127.0.0.1` returned an empty HTTP 200
+in the lab, so verify that n8n creates an execution. Run this command from the repository root with the lab CA in
+`caddy-root.crt` and the token header in the local file described below.
 
 ```bash
-curl -sk -X POST "https://<n8n-host>/webhook-test/<webhook-path>" \
+curl -sS --fail-with-body --cacert caddy-root.crt -X POST "https://<n8n-host>/webhook-test/<webhook-path>" \
   -H "Content-Type: application/json" \
   -H @wazuh-webhook-header \
   --data @samples/alerts/wazuh/suricata-86601-nmap-user-agent.json
@@ -155,13 +153,44 @@ Change a node in n8n, then update the repository in the same pull request:
 
 1. Code node: copy its code into the matching file in [`nodes/`](nodes/) and keep the first line of the file
    (it names the node). `Scoring Config` node: copy its JSON into [`nodes/score-config.json`](nodes/score-config.json).
-2. Export the workflow: *⋯ → Download*, or on the VM
-   `docker compose exec -T n8n-main n8n export:workflow --id=<id> --pretty --output=/tmp/triage.json`.
-3. Keep the raw export outside the repository (e.g. `~/triage.json`), then clean it and save it over the old one
-   (run from the repository root):
+2. Save the raw export as `~/triage.json`. Use *⋯ → Download* in the editor, or run these commands on the VM
+   with the workflow ID in place of `WORKFLOW_ID`.
 
    ```bash
-   python3 -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8'));d.get('meta',{}).pop('instanceId',None);d.pop('staticData',None);d['pinData']={};d['active']=False;json.dump(d,open(sys.argv[2],'w',encoding='utf-8',newline='\n'),indent=2,ensure_ascii=False)" ~/triage.json soar/n8n/workflows/soc-wazuh-alert-triage.json
+   docker compose exec -T n8n-main n8n export:workflow --id=WORKFLOW_ID --published --pretty --output=/tmp/triage.json
+   docker compose cp n8n-main:/tmp/triage.json "$HOME/triage.json"
+   ```
+
+3. From the repository root, write a sanitized copy. The CLI returns a list even for a single workflow.
+
+   ```bash
+   python3 - "$HOME/triage.json" soar/n8n/workflows/soc-wazuh-alert-triage.json <<'PY'
+   import json
+   import sys
+   from pathlib import Path
+
+   source, target = map(Path, sys.argv[1:])
+   workflow = json.loads(source.read_text(encoding="utf-8"))
+   if isinstance(workflow, list):
+       if len(workflow) != 1:
+           raise SystemExit("Expected a single workflow in the export.")
+       workflow = workflow[0]
+   if not isinstance(workflow, dict) or not isinstance(workflow.get("nodes"), list):
+       raise SystemExit("Expected a workflow with a node list.")
+
+   meta = workflow.get("meta")
+   if isinstance(meta, dict):
+       meta.pop("instanceId", None)
+   workflow.pop("staticData", None)
+   workflow["pinData"] = {}
+   workflow["active"] = False
+   for node in workflow["nodes"]:
+       node.pop("credentials", None)
+       if node.get("type") == "n8n-nodes-base.webhook":
+           node["parameters"]["path"] = "wazuh-triage"
+           node.pop("webhookId", None)
+   target.write_text(json.dumps(workflow, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+   PY
    ```
 
 4. Check it:

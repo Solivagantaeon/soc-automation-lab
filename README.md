@@ -1,6 +1,6 @@
 # SOC Alert Triage Automation Lab
 
-**An open-source SOC pipeline that checks every high-severity alert against threat intelligence, scores it, and decides whether to close it with a written reason or hand it to an analyst. A human makes the final call.**
+**A SOC lab where n8n triages alerts forwarded by Wazuh. The workflow checks threat intelligence, scores the evidence and records why it closed an alert or sent it to TheHive. Analysts decide how to respond.**
 
 ![Wazuh 4.14](https://img.shields.io/badge/SIEM-Wazuh_4.14-1f6feb)
 ![n8n](https://img.shields.io/badge/SOAR-n8n_2.44-ea4b71)
@@ -13,9 +13,9 @@
 
 <table>
 <tr>
-<td width="33%" valign="top"><img src="docs/images/n8n/105-tile-closed.png" alt="An alert closed automatically, with the reason in the audit table"><br><sub>When every source answers and nothing points to a threat, the alert is closed automatically. The score, verdict and reason go to an audit table.</sub></td>
-<td width="33%" valign="top"><img src="docs/images/thehive/105-tile-escalated.png" alt="A TheHive alert with the decision, the reason and the evidence"><br><sub>Otherwise the analyst gets a TheHive alert that says why, with every MISP and Cortex result attached.</sub></td>
-<td width="33%" valign="top"><img src="docs/images/n8n/105-tile-dedup.png" alt="A repeated alert stops at the duplicate check"><br><sub>A repeat of the same alert within 7 minutes stops at the first check, before any lookup.</sub></td>
+<td width="33%" valign="top"><img src="docs/images/n8n/105-tile-closed.png" alt="An alert closed automatically, with the reason in the audit table"><br><sub>When a likely false positive meets the closure policy, the workflow records its score, verdict and reason in the audit table.</sub></td>
+<td width="33%" valign="top"><img src="docs/images/thehive/105-tile-escalated.png" alt="A TheHive alert with the decision, the reason and the evidence"><br><sub>TheHive alerts include the decision reason, MISP references, Cortex summaries and eligible observables.</sub></td>
+<td width="33%" valign="top"><img src="docs/images/n8n/105-tile-dedup.png" alt="A repeated alert stops at the duplicate check"><br><sub>Events with a matching deduplication key are counted and dropped within the 7-minute window.</sub></td>
 </tr>
 </table>
 
@@ -23,7 +23,7 @@
 
 - **Detects:** Wazuh with Sysmon on Windows hosts, Suricata IDS on the firewall, and file integrity and web logs on Linux.
 - **Triages:** an n8n workflow normalizes the alert and drops duplicates. It looks up the indicators in MISP and sends external IPs, domains, URLs and hashes to five Cortex analyzers. Then it scores the result from 0 to 100 and records a reason for every point.
-- **Decides:** each alert gets one of three outcomes: `closed` (with an audit record), `analyst_review` or `malicious`. The last two open an alert in TheHive with the evidence already attached.
+- **Decides:** each alert that passes deduplication gets one of three outcomes. The workflow records `closed` in the audit table and sends `analyst_review` and `malicious` alerts to TheHive with the supporting evidence.
 - **Runs on a real lab:** a segmented home lab on Proxmox with an AD domain, Windows and Linux endpoints, an attacker VLAN and a separate SOC VLAN.
 
 
@@ -69,16 +69,16 @@ flowchart TB
 |---|---|---|
 | **Detect** | Sysmon, Suricata and Linux agents send events to Wazuh. 28 noise-reduction rules drop known-benign events before they become alerts. Custom rules cover gaps in the default ruleset. | [`detection/`](detection/wazuh/rules/) |
 | **Forward** | The `custom-n8n` integration sends alerts of level 12 and above over HTTPS, with a token in a request header. | [`detection/wazuh/integrations/`](detection/wazuh/integrations/) |
-| **Normalize** | The Wazuh alert is converted to one [common schema](soar/schema/normalized-alert.schema.json) and the observables are extracted: IPs, domains, URLs, hashes and file names. | [`normalize.js`](soar/n8n/nodes/normalize.js) |
-| **Deduplicate** | The same rule, host, source and indicator within 7 minutes count as one alert. Repeats are counted and dropped. | [`dedup.js`](soar/n8n/nodes/dedup.js) |
+| **Normalize** | The workflow converts Wazuh alerts to its [normalized format](docs/runbooks/n8n-triage.md#2-normalize), extracts observables and builds the deduplication key. | [`normalize.js`](soar/n8n/nodes/normalize.js) |
+| **Deduplicate** | Alerts with the same key are counted and dropped within 7 minutes of the first occurrence. For web rules with a source IP, the key groups different request paths from that source. | [`dedup.js`](soar/n8n/nodes/dedup.js) |
 | **Enrich** | All observables are looked up in MISP. External ones go to the matching Cortex analyzer: IP to AbuseIPDB, domain to Maltiverse, hash to Team Cymru MHR and CIRCL Hashlookup, URL to VirusTotal. Internal addresses, host names and users stay in the lab. | [`enrichment/`](enrichment/) |
 | **Score** | Configurable weights add up to a score from 0 to 100, a verdict and *coverage* (the share of sources that answered). Every point has a written reason. | [`score.js`](soar/n8n/nodes/score.js), [`score-config.json`](soar/n8n/nodes/score-config.json) |
 | **Decide** | The score is combined with an asset inventory, and the alert gets one of three outcomes: `closed`, `analyst_review` or `malicious`. | [`decision.js`](soar/n8n/nodes/decision.js) |
-| **Hand over** | `analyst_review` and `malicious` become TheHive alerts with a title, severity, TLP/PAP markings, every MISP and Cortex result and the external observables attached. `closed` alerts are recorded in an audit table with their reason. | [`case-management/thehive/`](case-management/thehive/) |
+| **Hand over** | `analyst_review` and `malicious` go to TheHive with a severity, TLP/PAP markings, MISP references, Cortex summaries and eligible observables. The audit table records each `closed` outcome and its reason. | [`case-management/thehive/`](case-management/thehive/) |
 
-The workflow is exported in [`soar/n8n/workflows/`](soar/n8n/workflows/) and can be imported into any n8n instance. The reasons behind each stage are recorded in [ADR 0003](docs/decisions/0003-n8n-triage-workflow.md).
+The [workflow export](soar/n8n/workflows/soc-wazuh-alert-triage.json) was tested with n8n 2.44.6. Use the [import guide](soar/n8n/README.md#import-the-triage-workflow) to configure credentials, data tables and Cortex analyzers. [ADR 0003](docs/decisions/0003-n8n-triage-workflow.md) explains the design choices.
 
-## One alert, three outcomes
+## Three live triage outcomes
 
 To test the whole chain, we caused three real events on lab machines on 14–15 November 2026, one for each outcome. Wazuh raised the alerts and the live workflow handled them. The [full report](docs/validation/poc-live-workflow.md) has every alert, execution and decision with screenshots.
 
@@ -88,18 +88,18 @@ To test the whole chain, we caused three real events on lab machines on 14–15 
 | **2** | A renamed `curl.exe` ran from a user's Temp folder and connected to 8.8.8.8<br/><sub>custom rule 100921, level 12, T1105</sub> | MISP: the file name appears in a report on Lazarus. AbuseIPDB: 8.8.8.8 is whitelisted. | **`analyst_review`**, score 44. TheHive alert, severity Medium, with both findings listed. |
 | **3** | The EICAR test file was written to the web root<br/><sub>rule 554, file added, level 5</sub> | Team Cymru MHR: 97% antivirus detection. CIRCL: a known file. | **`malicious`**, score 25. TheHive alert, severity High, with the three hashes attached. |
 
-**Scenarios 1 and 3 had the same rule, host and asset policy, but opposite outcomes.** The only difference was what the threat intelligence said about the file. In scenario 3 the score was only 25, but the workflow checks for malicious signals before it looks at the score, so a strong detection cannot get lost in a low total.
+Scenarios 1 and 3 used the same Wazuh rule, host and asset policy. The workflow closed the jQuery alert. It sent the EICAR alert to TheHive as `malicious` because the analysis was complete and the Team Cymru MHR detection met the threshold even at a score of 25.
 
 ![TheHive alert created for the EICAR file](docs/images/thehive/92-s3-thehive-alert.png)
 
 <sub>Scenario 3 in TheHive: severity High, the reason for the decision, each hash with its verdict, and all six Cortex results. The analyst does not need to open n8n.</sub>
 
 <details>
-<summary>Scenario 2 in TheHive: conflicting evidence goes to an analyst</summary>
+<summary>Scenario 2 in TheHive: analyst review</summary>
 
 ![TheHive alert created for scenario 2](docs/images/thehive/92-s2-thehive-alert.png)
 
-The MISP match on the file name points one way and the AbuseIPDB whitelist points the other. The workflow does not try to resolve the conflict. It lists both results and leaves the decision to the analyst.
+MISP matched the filename `Updater.exe`, and AbuseIPDB whitelisted the destination IP. The workflow routed the alert to analyst review with a score of 44. This screenshot is from the original PoC. A later regression run verified the corrected verdict for an IP with conflicting evidence. [Regression check #97](docs/validation/regression-after-bug-fixes.md#97-thehive-shows-conflicting-evidence-for-an-ip)
 
 </details>
 
@@ -107,19 +107,19 @@ Rule 554 is level 5, below the default level-12 filter, so for scenarios 1 and 3
 
 ## Design principles
 
-- **An alert is closed automatically only when the evidence is clear.** All of these must be true: every source answered; at least one external indicator was checked; no source reported a malicious signal or conflicting evidence; the verdict is `likely_false_positive`; and the host matches exactly one entry in the asset inventory that allows automatic closure. In every other case the alert goes to an analyst.
+- **Automatic closure requires complete analysis and a matching asset policy.** The alert needs a `likely_false_positive` verdict, an eligible external observable, and one matching non-critical asset that allows automatic closure. Conflicting evidence or a strong malicious signal prevents closure.
 - **Critical assets are never closed automatically.** In this lab that means the domain controller and the firewall.
-- **A single strong signal is enough to escalate.** A `soc-lab:malicious` tag in MISP, a malicious Maltiverse classification, at least 50% detection in Team Cymru or at least 10 VirusTotal detections makes the alert `malicious`, whatever the score.
+- **Strong signals can override a low score.** With complete analysis, an eligible observable and no conflicting evidence, a strong signal or a `high` scoring verdict routes the alert to `malicious`. Strong signals include a `soc-lab:malicious` MISP tag, a malicious Maltiverse classification, at least 50% detection in Team Cymru MHR or at least 10 VirusTotal detections.
 - **Every automatic closure has a reason.** It is stored in an audit table: outcome, reason code, score and execution ID.
-- **A failed service does not hide an alert.** Calls are retried and failures go to an error branch, so the other sources keep running. A missing result lowers coverage, and an alert without full coverage cannot be closed.
-- **Only external indicators leave the lab.** Internal addresses, host names, user names and file names are not sent to Cortex.
-- **Automation does not take action on its own.** The workflow sorts alerts and gathers evidence. Response is the analyst's decision.
+- **MISP and Cortex failures are recorded.** After retries, failures go to an error branch and the other sources can still return results. Incomplete analysis routes the alert to `analyst_review`.
+- **Cortex receives eligible indicators.** The workflow filters observables before sending IPs, domains, URLs and hashes to Cortex. MISP lookups run in the lab.
+- **Analysts decide on incident response.** The workflow handles triage and records why it closed or routed an alert.
 
 ## What this project demonstrates
 
 | Skill | Evidence in this repository |
 |---|---|
-| Detection engineering | A custom Sysmon rule for a common dropper pattern (Temp executable connecting out, T1105) and 28 narrowly scoped noise-reduction rules, each documented with how to test it: [`detection/wazuh/rules/`](detection/wazuh/rules/) |
+| Detection engineering | A custom Sysmon rule for a common dropper pattern (Temp executable connecting out, T1105) and 28 scoped noise-reduction rules documented with their matching conditions. [Wazuh rules](detection/wazuh/rules/) |
 | SOAR engineering | A 10-stage n8n workflow with 17 JavaScript Code nodes, deployed in queue mode (main, worker, task runner, PostgreSQL, Redis) behind Caddy: [`soar/n8n/`](soar/n8n/) |
 | Threat intelligence | MISP and five Cortex analyzers, with explicit rules for weak indicators (a file name counts less than a hash) and for sources that disagree: [`enrichment/`](enrichment/) |
 | Explainable decisions | Scoring with configurable weights and a reason for every point, plus a decision policy based on asset criticality: [`score.js`](soar/n8n/nodes/score.js), [`decision.js`](soar/n8n/nodes/decision.js) |

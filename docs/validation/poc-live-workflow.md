@@ -23,7 +23,7 @@ Scenario 1 reached the expected outcome: the benign file was closed automaticall
 
 Scenario 2 also reached the expected outcome: the threat intelligence disagreed, so the workflow did not decide and sent the alert to an analyst. The default Wazuh rules do not detect a program in a user's Temp folder connecting to the internet, so we added rule `100921` for this behaviour. The [enrichment findings](#scenario-2-enrichment-findings) show how this run handled the filename and the conflicting signals for `8.8.8.8`.
 
-Scenario 3 reached the expected outcome on the second run: Team Cymru MHR reported the EICAR test file as 97% malicious, so the workflow escalated it to TheHive with the hashes attached, although the score alone was low and the host allows automatic closure. The first run hit the batch bug from scenario 1 with a visible effect: the TheHive alert lacked part of the evidence and the execution ended with an error.
+Scenario 3 reached the expected outcome on the second run. Team Cymru MHR reported a 97% antivirus detection rate for the EICAR file's MD5 and SHA-256 hashes. The workflow classified the alert as `malicious` at a score of 25 and attached the hashes in TheHive. On the first run, the batching bug from scenario 1 left the alert with partial evidence and the execution ended with an error.
 ## What was running
 
 | Item | Value |
@@ -450,7 +450,7 @@ After the lab workflow was synchronized with this repository (node code, Scoring
 
 ![TheHive alerts created during the re-run](../images/thehive/105-session-alert-list.png)
 
-*Eight of them reached an analyst in TheHive. 15 alerts were forwarded to n8n in total.*
+*Wazuh forwarded 15 alerts to n8n. The workflow created eight alerts in TheHive for analyst triage.*
 
 | Event | Execution | Outcome |
 |---|---|---|
@@ -480,8 +480,8 @@ After the lab workflow was synchronized with this repository (node code, Scoring
 ### Notes
 
 - **Scenario 2 did not fire.** `updater.exe` connected to 8.8.8.8 (Suricata saw the TLS certificate), but no Sysmon network event (event ID 3) reached Wazuh, so rule 100921 did not match. The cause on SOC-WIN10-01 is still open.
-- **Windows Scheduled Diagnostics is a false-positive source for rule 92213.** `taskhostw.exe` and `sdiagnhost.exe` write troubleshooting scripts (`CL_Utility.ps1`, `RS_*.ps1`, `__PSScriptPolicyTest_*.ps1`) to a Temp folder. Each file has a different name, so deduplication does not group them. With no external indicator to check, the workflow correctly refused to close them. The fix belongs in the Wazuh rules (an exception for these parent processes), not in the workflow.
-- **The repeat of `updater.exe` was dropped as a duplicate of the PowerShell script alert,** because both alerts have the same rule, host and process (`powershell.exe`) and no external indicator.
+- **Windows Scheduled Diagnostics triggered rule 92213.** `taskhostw.exe` and `sdiagnhost.exe` write troubleshooting scripts to a Temp folder. The workflow routed six alerts to analyst review because they had no eligible external observable, and it dropped four repeats. These events are candidates for targeted Wazuh rule tuning.
+- **The `updater.exe` file-creation alert shared a deduplication key with the PowerShell script alert.** Both had the same rule, host and primary observable (`powershell.exe`). The same process image can be selected even when the target filenames differ.
 
 ## Related
 
