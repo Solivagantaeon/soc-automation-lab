@@ -26,7 +26,8 @@
 - **Decides:** each alert gets one of three outcomes: `closed` (with an audit record), `analyst_review` or `malicious`. The last two open an alert in TheHive with the evidence already attached.
 - **Runs on a real lab:** a segmented home lab on Proxmox with an AD domain, Windows and Linux endpoints, an attacker VLAN and a separate SOC VLAN.
 
-<!-- Results: add the measured alert funnel here once the measurement is done (see metrics/README.md). -->
+
+**28 November 2026 lab run.** Wazuh recorded 1,199 alerts in 13 minutes. The forwarding rules sent 15 alerts to n8n. n8n dropped six duplicates and closed one alert automatically. TheHive received the remaining eight alerts. [Run details and screenshots](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026)
 
 ---
 
