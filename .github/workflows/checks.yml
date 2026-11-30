@@ -89,3 +89,8 @@ jobs:
         run: python3 scripts/validate_syntax.py
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Scoring tests (n8n node score.js)
+        run: node tests/n8n/test-score.js

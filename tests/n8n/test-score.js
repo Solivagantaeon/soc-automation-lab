@@ -1,7 +1,12 @@
+// Tests for the n8n Code node "Scoring" (soar/n8n/nodes/score.js) and its config (score-config.json).
+// Usage, from any directory: node tests/n8n/test-score.js  ->  "ALL PASSED" and exit code 0
 const fs = require('fs');
+const path = require('path');
 
-const code = fs.readFileSync('scoring.js', 'utf8');
-const fileConfig = JSON.parse(fs.readFileSync('scoring_config.json', 'utf8')).scoring_config;
+// paths relative to this file, so the test runs from any directory (also in CI)
+const NODES = path.join(__dirname, '..', '..', 'soar', 'n8n', 'nodes');
+const code = fs.readFileSync(path.join(NODES, 'score.js'), 'utf8');
+const fileConfig = JSON.parse(fs.readFileSync(path.join(NODES, 'score-config.json'), 'utf8')).scoring_config;
 
 // returns the whole output item
 const run = (data, config) => {
