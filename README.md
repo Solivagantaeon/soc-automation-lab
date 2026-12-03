@@ -19,7 +19,7 @@
 </tr>
 </table>
 
-**28 November 2026 lab run.** Wazuh recorded 1,199 alerts in 13 minutes. The forwarding rules sent 15 alerts to n8n. n8n dropped six duplicates and closed one alert automatically. TheHive received the remaining eight alerts. [Run details and screenshots](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026)
+**28 November 2026 lab run.** Wazuh recorded 1,199 alerts in 13 minutes. The forwarding rules sent 15 alerts to n8n. n8n dropped six duplicates and closed one alert automatically. TheHive received the remaining eight alerts. [Run details and screenshots](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026).
 
 ---
 
