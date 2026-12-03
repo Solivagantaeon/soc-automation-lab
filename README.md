@@ -24,7 +24,7 @@
 - **Detection:** Wazuh with Sysmon on Windows hosts, Suricata IDS on the firewall, and file integrity and web logs on Linux.
 - **Triage:** an n8n workflow normalizes the alert and drops duplicates. It looks up the indicators in MISP and sends external IPs, domains, URLs and hashes to five Cortex analyzers. Then it scores the result from 0 to 100 and records a reason for every point.
 - **Decision:** each alert that passes deduplication gets one of three outcomes. The workflow records `closed` in the audit table and sends `analyst_review` and `malicious` alerts to TheHive with the supporting evidence.
-- **Enviroment:** a segmented home lab on Proxmox with an AD domain, Windows and Linux endpoints, an attacker VLAN and a separate SOC VLAN.
+- **Environment:** a segmented home lab on Proxmox with an AD domain, Windows and Linux endpoints, an attacker VLAN and a separate SOC VLAN.
 
 
 **28 November 2026 lab run.** Wazuh recorded 1,199 alerts in 13 minutes. The forwarding rules sent 15 alerts to n8n. n8n dropped six duplicates and closed one alert automatically. TheHive received the remaining eight alerts. [Run details and screenshots](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026)
