@@ -25,7 +25,7 @@ A home SOC lab where an n8n workflow triages Wazuh alerts: it drops repeats, che
 
 ## The problem
 
-A Wazuh alert contains the rule that fired and the raw event. It does not say whether a file hash is known malware, whether a destination IP is reported for abuse, or whether the same alert fired a minute earlier, so an analyst checks MISP, Cortex and the affected host by hand, for every alert. The workflow runs these lookups before the analyst sees the alert. Repeats are dropped, a clear benign result on a host that allows it is closed with a recorded reason, and every other alert reaches TheHive with the lookup results attached.
+A Wazuh alert contains the rule that triggered it and the event that has not yet been processed. However, it does not indicate whether a file’s hash matches that of known malware, whether the target IP is listed in an abuse list, or whether the same alert was triggered just one minute earlier. Consequently, the analyst must manually check MISP, Cortex and the affected host for each alert. The workflow carries out these queries before the analyst sees the alert. Duplicates are filtered out; results that are clearly harmless on a host that permits this are closed with a logged reason; and all remaining alerts are sent to TheHive along with the attached query results.
 
 ## How it works
 
