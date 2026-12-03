@@ -69,6 +69,8 @@ The [workflow export](soar/n8n/workflows/soc-wazuh-alert-triage.json) was tested
 | Endpoints | Windows Server 2022 (AD DS, DNS), Windows 10 and 11, Ubuntu 24.04 with nginx and DVWA |
 | Attack simulation | Kali Linux |
 | Repository tooling | GitHub Actions, gitleaks, pre-commit, Python and Node.js test scripts |
+| Writing support | AI tools are used to refine wording and improve readability. |
+| Secret scanning | AI tools helped refine the script that scans the repository for exposed secrets. |
 
 Everything runs on one Proxmox host. OPNsense separates the management, victim, SOC and attacker networks and provides a WireGuard VPN for the team; the attacker network cannot reach the SOC or management networks. Details are in [`infrastructure/lab-setup.md`](infrastructure/lab-setup.md).
 
