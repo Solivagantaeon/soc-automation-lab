@@ -6,9 +6,9 @@ A home SOC lab where an n8n workflow triages Wazuh alerts: it drops repeats, che
 ![n8n](https://img.shields.io/badge/SOAR-n8n_2.44-ea4b71)
 ![TheHive](https://img.shields.io/badge/cases-TheHive_5.8-f5a623)
 ![MISP and Cortex](https://img.shields.io/badge/threat_intel-MISP_%2B_Cortex-2ea44f)
-
+![Release](https://img.shields.io/github/v/release/Solivagantaeon/soc-automation-lab)
 ![The n8n triage workflow, from the Wazuh alert to the decision](docs/images/n8n/105-workflow-overview.png)
-
+[![Release](https://img.shields.io/github/v/release/Solivagantaeon/soc-automation-lab)](https://github.com/Solivagantaeon/soc-automation-lab/releases/latest)
 <sub>The triage workflow in n8n: receive the alert and drop duplicates, look up external indicators in MISP and five Cortex analyzers, score, decide.</sub>
 
 <table>
