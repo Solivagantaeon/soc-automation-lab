@@ -19,7 +19,7 @@ A home SOC lab where an n8n workflow triages Wazuh alerts: it drops repeats, che
 </tr>
 </table>
 
-**28 November 2026 lab run:** 1,199 Wazuh alerts in 13 minutes → 15 forwarded to n8n → 6 duplicates dropped, 1 closed automatically → 8 alerts in TheHive. [Run report](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026) · [All three outcomes in the proof of concept](docs/validation/poc-live-workflow.md)
+**28 November 2026 lab run:** 1,199 Wazuh alerts in 13 minutes → 15 forwarded to n8n → 6 duplicates dropped, 1 closed automatically → 8 alerts in TheHive. [Run report](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026) , [All three outcomes in the proof of concept](docs/validation/poc-live-workflow.md)
 
 ---
 
