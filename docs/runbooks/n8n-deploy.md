@@ -375,9 +375,8 @@ cddf79baabd2dbea601cf377e5665bc02a57777f7350dbe0f2b5ef18e49823d5  make-env.sh
   Nothing starts before the service it depends on is ready.
 - **Graceful stop** - containers get 75 s to stop (`stop_grace_period`), and n8n waits up to 60 s for running
   executions (`N8N_GRACEFUL_SHUTDOWN_TIMEOUT`), so an update or reboot does not kill a workflow halfway.
-- **Redis persistence (AOF)** - every write is appended to disk once per second, so queued jobs, deduplication keys
-  and daily counters survive a crash. `maxmemory 384mb` with `noeviction` keeps Redis below its 512 MB container
-  limit and makes it refuse new writes instead of silently deleting queued jobs.
+- **Redis persistence (AOF).** Redis uses `appendfsync everysec` for execution queue data. `maxmemory 384mb` with
+  `noeviction` keeps Redis below its 512 MB container limit and makes it reject new writes at the memory limit.
 - **Restart policy** - `unless-stopped`: containers come back after a crash or a VM reboot.
 
 **Resources and hardening**

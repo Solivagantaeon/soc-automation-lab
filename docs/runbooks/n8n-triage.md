@@ -1,44 +1,6 @@
 # Runbook: n8n triage workflow
 
-How to build, test and fix every node of the  workflow. The reasons behind each choice are in ADR 0003.
-
-
-
-<!--
-How to fill in your stage:
-- One subsection per node, in the order the nodes run. Copy the node template below.
-- Screenshot every node's settings and one successful test. Save them as
-  docs/images/n8n/<issue>-<node-name>.png and check them with scripts/check_images.py --ocr.
-  No keys, tokens, webhook URLs or real usernames on screenshots.
-- Settings table: write the value you typed or selected. For credentials, write only the credential name.
-- "If it does not work": every problem you hit while building, with what fixed it.
-
-Node template:
-
-#### Node: <name in n8n>
-
-**What it does:** one sentence.
-
-**How to build it:**
-1. ...
-2. ...
-
-![<what the screenshot shows>](../images/n8n/<issue>-<node-name>.png)
-
-| Setting | Value |
-|---|---|
-| | |
-
-**How to test it:** what you send, what you should see.
-
-![<what the screenshot shows>](../images/n8n/<issue>-<node-name>-test.png)
-
-**If it does not work:**
-
-| What you see | Cause | Fix |
-|---|---|---|
-| | | |
--->
+How to build, test and troubleshoot the triage workflow. [ADR 0003](../decisions/0003-n8n-triage-workflow.md) explains the design choices.
 
 ## 1. Webhook
 **Owner:** @MKonrad-afk
@@ -113,7 +75,7 @@ The test on 2026-11-02 produced the Wazuh alert at 23:36:28 and a successful n8n
 
 **How to build it:**
 
-1. Add a **Code** node immediately after the Webhook node in the Skeleton workflow.
+1. Add a **Code** node immediately after the Webhook node in the triage workflow (`SOC - Wazuh alert triage`).
 2. Name the node `Normalize` (or keep the current node name if it is already referenced elsewhere in the workflow).
 3. Set **Mode** to `Run Once for All Items`.
 4. Set **Language** to `JavaScript`.
@@ -237,8 +199,6 @@ The following screenshots show the Normalize configuration, its position in the 
 ![MISP search using the normalized primary observable](../images/n8n/67-normalize-misp-mapping.png)
 
 
-Only include screenshots that have actually been captured and checked into the repository.
-
 **If it does not work:**
 
 | What you see | Cause | Fix |
@@ -254,47 +214,20 @@ Only include screenshots that have actually been captured and checked into the r
 
 **Owner:** @arturesturemkuros
 
-**What it does:** Detects an alert that was already seen within the last 7 minutes and stops it before MISP and Cortex, so a repeated alert is not processed twice.
+**What it does.** Groups events with matching deduplication keys for seven minutes from the first occurrence. Repeats stop before enrichment.
 
 **How to build it:**
 
 1. Open the workflow and remove the connections that leave the Normalize node (to the MISP search node and to Split Cortex Observables).
-2. Add a **Code** node after Normalize and name it `Dedup`.
+2. Add a **Code** node after `Normalize Alert` and name it `Deduplication`.
 3. Set **Mode** to `Run Once for All Items` and **Language** to `JavaScript`.
-4. Paste the code below into the editor.
-5. Add an **If** node after Dedup and name it `New Alert?`.
+4. Copy the contents of [`dedup.js`](../../soar/n8n/nodes/dedup.js) into the Code node editor.
+5. Add an **If** node after `Deduplication` and name it `New Alert?`.
 6. In the condition, set the value to `{{ $json.is_duplicate }}` and the operator to **Boolean -> is false**.
-7. Connect the **true** output to both the MISP search node and Split Cortex Observables. Leave the **false** output empty.
+7. Connect the **true** output to the MISP search node and `Split Cortex Observables`. When setting up the [counters](#10-counters), also connect **true** to `Count - Dedup New` and **false** to `Count - Dedup Duplicate`.
 8. Save and publish the workflow.
 
-```javascript
-const WINDOW_MS = 7 * 60 * 1000; // dedup window, 7 minutes
-
-const now = Date.now();
-const store = $getWorkflowStaticData('global');
-store.dedup = store.dedup ?? {};
-
-// entries older than the window are removed
-for (const [k, v] of Object.entries(store.dedup)) {
-  if (now - v.first_seen > WINDOW_MS) delete store.dedup[k];
-}
-
-return $input.all().map(item => {
-  const key = item.json.dedup_key;
-  const hit = store.dedup[key]; // undefined when the key was not seen
-
-  if (hit) {
-    hit.count++;
-    return { json: { ...item.json, is_duplicate: true,
-      duplicate_count: hit.count, first_seen: hit.first_seen } };
-  }
-
-  store.dedup[key] = { first_seen: now, count: 1 };
-  return { json: { ...item.json, is_duplicate: false, duplicate_count: 1 } };
-});
-```
-
-**Dedup node settings:**
+**Deduplication node settings**
 
 | Setting | Value |
 |---|---|
@@ -312,8 +245,8 @@ return $input.all().map(item => {
 |---|---|
 | Node type | `If` |
 | Condition | `{{ $json.is_duplicate }}` -> Boolean -> is false |
-| true output | MISP search node and Split Cortex Observables |
-| false output | Not connected (duplicate, execution ends) |
+| true output | MISP search node, `Split Cortex Observables` and `Count - Dedup New` |
+| false output | `Count - Dedup Duplicate` |
 
 **The key:**
 
@@ -323,9 +256,9 @@ Normalize builds the key as `soc:dedup:<rule.id>:<signature_id>:<agent.id>:<sour
 
 Static data is not saved when the workflow is run manually, so a duplicate is only recognised inside one execution. Put all test alerts into one pinned Webhook output and run the workflow once.
 
-1. Open the Webhook node, choose **Edit Output** and paste the seven test alerts (see the table).
+1. Open the Webhook node and choose **Edit Output**. Build one synthetic item per scenario in the table using the [Wazuh samples](../../samples/alerts/wazuh/) as examples of the payload shape.
 2. Click **Execute workflow**.
-3. Open the Dedup output and check `is_duplicate` and `duplicate_count` for every item.
+3. Open the `Deduplication` output and check `is_duplicate` and `duplicate_count` for every item.
 4. Open New Alert? and check how many items went to each branch.
 
 | Test | Input scenario | Expected result |
@@ -340,11 +273,11 @@ Static data is not saved when the workflow is run manually, so a duplicate is on
 
 Expected: **4 items on the true branch and 3 items on the false branch.**
 
-The test was run on 2026-11-08 and gave this result. Window expiry was not tested, because it needs the active workflow. To test it, send the same alert twice to the production Webhook URL, wait longer than 3 minutes and send it again; the last one should pass as new.
+The 8 November 2026 test verified these counts within one execution. To check expiry across executions, use the published lab workflow. Send the same sample twice within the window and again more than seven minutes after its first occurrence. The last execution should mark it as new.
 
 **Evidence:**
 
-The screenshots show the workflow with the new nodes, the Dedup output for a duplicate, and the New Alert? split.
+These screenshots show the initial test, when the code node was named `Dedup`. In the published workflow its name is `Deduplication`.
 
 ![The n8n workflow with the Dedup and New Alert? nodes after Normalize](../images/n8n/68-dedup-workflow.png)
 
@@ -364,9 +297,9 @@ The screenshots show the workflow with the new nodes, the Dedup output for a dup
 |---|---|---|
 | Every alert is new, even an identical one sent in a separate run | Static data is not saved on manual runs | Put all test alerts into one pinned output and execute once, or test on the active workflow with the production Webhook URL |
 | Duplicates are not recognised on the active workflow | The workflow is not published, or alerts are sent to the test URL | Publish the workflow and send to the production Webhook URL |
-| New Alert? reports a type error | `is_duplicate` is missing, because the If node is not connected to the Dedup output | Connect Dedup to New Alert? and check the Dedup output |
+| New Alert? reports a type error | `is_duplicate` is missing because the If node is not connected to `Deduplication` | Connect `Deduplication` to `New Alert?` and check the output |
 | Web alerts are not merged and `dedup_mode` is `default` | The alert has no web group in `rule.groups`, or no source IP | Check `rule.groups` and `source_ip` in the Normalize output and add the group to `WEB_GROUPS` in Normalize |
-| Dedup fails with a missing `dedup_key` | The node is not connected after Normalize, or Normalize failed | Check the connection and the Normalize output |
+| `dedup_key` is missing | The node is not connected after `Normalize Alert`, or normalization failed | Check the connection and the Normalize output |
 | Different events from one rule and agent are dropped | The alerts have no observables and no source IP, so they share one key | Known limitation; check the original alerts and consider adding a field to the key |
 | An alert is dropped as a duplicate, but its first copy failed in a later stage | The key is stored before enrichment | Wait until the window ends and resend |
 
@@ -544,8 +477,8 @@ Each analyzer branch uses **Loop Over Items** with **Batch Size** `1` and **Rese
 
 | Analyzer | Loop node on the canvas | Branch merge (Append, 3 inputs) | Final Merge input |
 |---|---|---|---:|
-| Maltiverse | `Loop Over Items Multiverse` | `MergeMaltiverse` | 2 |
-| AbuseIPDB | `Loop Over Items Abuse` | `MergeAbusIPBD` | 3 |
+| Maltiverse | `Loop Over Items Maltiverse` | `MergeMaltiverse` | 2 |
+| AbuseIPDB | `Loop Over Items Abuse` | `MergeAbuseIPDB` | 3 |
 | Team Cymru MHR | `Loop Over Items TeamCymru` | `MergeTeamCymru` | 5 |
 | CIRCL Hashlookup | `Loop Over Items Circl` | `MergeCirclHash` | 6 |
 | VirusTotal | `Loop Over Items Virus` | `MergeVirusTotal` | 7 |
@@ -971,7 +904,7 @@ Run the sample alerts and inspect `asset_inventory` and `decision` in the Decisi
 | `decision71-20261110-malicious-wicar-008` | Maltiverse malicious for `wicar.org`; score 22, verdict low, coverage 1; `malicious` / `malicious_evidence`. |
 | `decision71-20261110-malicious-003` | MISP failure, coverage 0.8, malicious signals retained; `analyst_review` / `incomplete_analysis`. |
 
-These are n8n lab results, not production threshold calibration. TheHive delivery remains in [Issue #73](https://github.com/Solivagantaeon/soc-automation-lab/issues/73).
+These runs tested the Decision stage in the lab. The [TheHive section](#8-thehive) records delivery checks.
 
 **If it does not work:**
 
@@ -1021,7 +954,7 @@ These are n8n lab results, not production threshold calibration. TheHive deliver
 | Execute CirclHash | 3 | 2 000 ms | Continue (using error output) |
 | Get a report CirclHash | 3 | 3 000 ms | Continue (using error output) |
 | Execute VirusTotal | 3 | 2 000 ms | Continue (using error output) |
-| Get a report UnshortenLink | 3 | 3 000 ms | Continue (using error output) |
+| Get a report VirusTotal | 3 | 3 000 ms | Continue (using error output) |
 | Get a filtered list of attributes (MISP) | 5 | 2 000 ms | Continue (using error output) |
 
 **How to test it:** Run the test in [How to test the stage](#how-to-test-the-stage). The execution must finish, and the failed node must show items on its red error output.
@@ -1066,7 +999,7 @@ These are n8n lab results, not production threshold calibration. TheHive deliver
 | Error Formatter - AbuseIPDB | `AbuseIPDB` | `Execute AbuseIPDB` | `Get a report AbuseIPDB` | `Filter Cortex-Eligible IPs` | `ip` |
 | Error Formatter - TeamCymru | `TeamCymru` | `Execute TeamCymru` | `Get a report TeamCymru` | `Normalize Alert`, `Dedupe Cortex Observables` | `hash` |
 | Error Formatter - CirclHash | `CirclHash` | `Execute CirclHash` | `Get a report CirclHash` | `Normalize Alert`, `Dedupe Cortex Observables` | `hash` |
-| Error Formatter - VirusTotal | `VirusTotal` | `Execute VirusTotal` | `Get a report UnshortenLink` | `Normalize Alert`, `Dedupe Cortex Observables` | `url` |
+| Error Formatter - VirusTotal | `VirusTotal` | `Execute VirusTotal` | `Get a report VirusTotal` | `Normalize Alert`, `Dedupe Cortex Observables` | `url` |
 | Error Formatter - MISP | `MISP` | - | - | `Normalize Alert`, `Dedupe Cortex Observables` | all types |
 
 `TYPES` must match the `router of types` rule that sends observables to that branch. `SERVICE_NAME` must contain the name the Score stage uses for the service (`abuseipdb`, `maltiverse`, `teamcymru`, `circl`, `virustotal`, `misp`, case-insensitive).
@@ -1221,13 +1154,13 @@ This node runs after MISP/Cortex enrichment. It sets the markings that TheHive r
 1. Add a **Code** node after `Apply TheHive Handling Policy` and name it `Build TheHive Alert`.
 2. Set **Mode** to **Run Once for All Items** and **Language** to **JavaScript**.
 3. Paste [`thehive-alert.js`](../../soar/n8n/nodes/thehive-alert.js).
-4. Keep the node names `Normalize Alert`, `Dedup`, and `Apply TheHive Handling Policy` unchanged. The code reads data from those nodes by name.
+4. Use the exact names `Normalize Alert`, `Deduplication` and `Apply TheHive Handling Policy`. The alert builder reads data from those nodes by name.
 5. Confirm the output has top-level alert fields and `thehive_observables` before connecting the TheHive node.
 
 | Output | Purpose |
 |---|---|
 | Top-level `type`, `source`, `sourceRef`, `title`, `description`, `severity`, `tlp`, `pap`, `tags`, `date`, and related fields | Mapped automatically by the native TheHive Alert node |
-| `thehive_observables` | Eligible external IP, domain, URL, and hash values. sent to a separate observable creation path |
+| `thehive_observables` | Eligible external IP, domain, URL and hash values for the observable creation path |
 
 The alert description records the Decision outcome, reason, score, verdict, coverage, analysis status, asset and source event context, IOC verdicts, enrichment summaries, and unavailable or pending sources.
 
@@ -1305,8 +1238,10 @@ The synthetic run `soc-hive73-fasttest-20261110-05` completed successfully. Deci
 | Scenario | Expected result | Live status |
 |---|---|---|
 | Synthetic `soc-lab-test`, incomplete analysis | Alert with TLP CLEAR, PAP AMBER, Medium severity, and eligible observables | Verified in the live lab |
-| WICAR / malicious decision | Alert route with actual Decision and evidence recorded | Pending live run |
-| `closed` decision | True output bypasses all TheHive nodes | Pending live run |
+| EICAR test file | `malicious` alert with hash evidence | Verified in execution `16855` |
+| jQuery file | `closed` outcome recorded in `SOC_Audit` | Verified in execution `16854` |
+
+[Live rerun on 28 November 2026](../validation/poc-live-workflow.md#re-run-on-28-november-2026)
 
 The synthetic test used a new Wazuh alert ID, rule ID, and agent ID. The existing `sourceRef` must not be reused for another Create Alert test.
 

@@ -1,16 +1,13 @@
-// n8n Code node "Dedup" in workflow "SOC - Wazuh alert triage". History: git log.
+// n8n Code node "Deduplication" in workflow "SOC - Wazuh alert triage". History: git log.
 const WINDOW_MS = 7 * 60 * 1000; // dedup window, 7 minutes
 
-// temp for time
 const now = Date.now();
 
-// data from n8n
 const store = $getWorkflowStaticData('global');
 
-// take store.dedup if store.dedup void take empty {}
 store.dedup = store.dedup ?? {};
 
-// if alert has been seen in WINDOWS_MS delete 
+// Remove entries more than seven minutes after they were first seen.
 for (const [k, v] of Object.entries(store.dedup)) {
   if (now - v.first_seen > WINDOW_MS) delete store.dedup[k];
 }

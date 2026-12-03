@@ -28,7 +28,7 @@ Paid n8n plans are included to explain differences in collaboration, security an
  - Yes = available
  - No = not included
  - External = requires another component
- - TBD = requires clarification.
+ - Unverified = availability could not be confirmed for the listed edition.
 
 Feature availability does not mean enabled by default. Detailed mechanisms, limitations and deployment findings belong in **Section 4**.
 
@@ -75,7 +75,7 @@ Feature availability does not mean enabled by default. Detailed mechanisms, limi
 | Webhook authentication | Required headers | Basic / Header / JWT | URL secret; additional controls* | API key / token |
 | Encrypted credential storage | Yes | Yes | Yes | Yes |
 | Audit evidence | Audit logging | Execution/application logs | Organisation audit logs | Action audit logs |
-| External secret-store integration | TBD† | No | No | Custom integration |
+| External secret-store integration | Unverified† | No | No | Custom integration |
 
 \* Tracecat: an API key header (`x-tracecat-api-key`) and an IPv4 allowlist can be added to the secret URL (Section 4.3).
 
@@ -129,8 +129,6 @@ All platforms require HTTPS, restricted network access, least-privilege credenti
 - done by @MKonrad-afk (blame on me ;); Status- proposed
 
 ## 4. Research notes
-
-<!-- Jedna podsekcja na temat: co sprawdzałeś, jak (docs / test w labie), co wyszło, linki. Reasercherujemy pod kątem odpowiadania na poniższe pytania -->
 
 ### 4.1 Shuffle 
 
@@ -248,8 +246,6 @@ The allowance is expressed in app runs rather than incoming alerts. Processing a
 
 ### 4.2 n8n
 
-<!-- Engine currently used in the pipeline. Can be based on our deployment (soar/n8n/) and lab tests: architecture (queue mode), alert ingestion, building logic, deduplication and state, integrations, version control, security, licence. -->
-
 **Method:** lab deployment and tests (2026-10-22 to 2026-11-13) and vendor documentation (checked 2026-11-16). Statements marked *(lab)* come from our deployment; everything else comes from documentation and was not re-tested.
 
 #### Overview
@@ -271,7 +267,6 @@ flowchart TD
         WK <--> RN["Task runner: Code node sandbox"]
         MAIN --> PG[("PostgreSQL")]
         WK --> PG
-        WK --> RD[("Redis db 1: dedup keys, counters")]
     end
 
     WK --> EXT1["MISP"]
@@ -322,12 +317,9 @@ The integration filter decides what the engine sees. It was first a list of rule
 
 A workflow is a graph of nodes. Data moves between nodes as a list of items, and most nodes run once per item, so simple iteration needs no loop construct. Values are referenced with expressions such as `{{ $json.rule.level }}` or, for the output of a named node, `$('Normalize').first().json`. Branching uses IF and Switch nodes, explicit batching uses Loop Over Items, and a workflow can call another one as a sub-workflow. Wait nodes and the "send and wait for response" operations of messaging nodes pause an execution until a person responds, which covers response actions that need approval. Every node can be set to retry or to continue on error, and a separate error workflow can be attached to a workflow.
 
-Custom logic goes into **Code** nodes (JavaScript; Python is available but was not tested in the lab). Two styles exist in our lab *(lab)*:
+The published lab workflow, `SOC - Wazuh alert triage`, uses JavaScript Code nodes and the built-in MISP, Cortex and TheHive nodes. Code node sources live next to the exported workflow. The scoring tests run directly against the JavaScript and its config. MISP and Cortex failures leave through error outputs so their results can be recorded.
 
-- The reference triage workflow keeps the code of each Code node in a separate file, builds the workflow JSON with a script and tests the same files offline with mocked Redis, MISP and Cortex responses. Calls to MISP, Cortex and TheHive are HTTP Request nodes with Header authentication, set to continue on error so that an unavailable service does not lose the alert.
-- The team workflow (`SOC - n8n E2E Skeleton`) uses the built-in MISP, Cortex and TheHive nodes.
-
-A `dry_run` switch in a configuration node lets the whole chain run without creating TheHive alerts. In n8n 2.x, edits in the editor are a draft until the workflow is published *(lab)*.
+In n8n 2.x, editor changes are saved as a draft until published. A test execution can still call the configured services and create a TheHive alert. [Import and test the workflow](../../soar/n8n/README.md#import-the-triage-workflow)
 
 #### Deduplication and state
 
@@ -341,13 +333,11 @@ n8n offers several places to keep state between executions:
 
 *Table 2. State mechanisms available for deduplication in n8n.*
 
-Our workflow uses Redis *(lab)*. The Normalize step builds a deterministic key from the rule ID, the Suricata signature ID, the agent ID and the most specific observable (`soc:dedup:<rule>:<signature>:<agent>:<observable>`). A Redis node runs `INCR` on that key with a time-to-live of 600 seconds, in a database separate from the n8n queue. A result of 1 means the alert is new; anything higher means a duplicate.
+Redis backs the n8n execution queue. The published triage workflow stores seen keys in n8n workflow static data, and it records counters in `SOC_Counters`. Normalize builds the key from the rule ID, signature ID, agent ID, source IP and primary observable. For web rules with a source IP, it uses a wildcard in place of the observable. [Deduplication runbook](../runbooks/n8n-triage.md#3-dedup)
 
-How this design answers the three issues raised in Section 4.1:
-
-- **Time window.** The window comes from the key's time-to-live, so no clean-up workflow is needed. One point is still open: if the Redis node renews the time-to-live on every increment, the window is measured from the last occurrence and a continuous stream of duplicates never produces a second alert. This has to be checked in the lab (send duplicates for longer than 10 minutes and watch `TTL` on the key).
-- **Concurrency.** `INCR` is atomic. Two executions that start at the same moment cannot both receive 1, so the race described for separate read and write actions does not occur.
-- **Failure handling.** The key is written before processing. If an execution fails after the increment, a retry of the same alert inside the window is treated as a duplicate and skipped. The workflow is fail-open in the other direction: when Redis is unreachable, the alert is processed.
+- **Time window.** The seven-minute window starts at the first occurrence. The Code node removes expired entries when it runs.
+- **Concurrency.** The Code node checks and updates workflow state. n8n documents that static data can be unreliable when executions arrive at high frequency.
+- **Persistence.** n8n saves changed static data after a successful execution of the published workflow. The manual test checks duplicates within a single execution. [n8n static data documentation](https://docs.n8n.io/code/cookbook/builtin/get-workflow-static-data/)
 
 **Gap compared with v0.1.** A duplicate is currently counted and dropped, and the existing TheHive alert is not touched, so an analyst cannot see that the activity continues. The Shuffle workflow from v0.1 updated the existing alert and its duplicate counter. Closing the gap in n8n needs two changes: store the TheHive alert ID next to the dedup key when the alert is created, and on a duplicate call the TheHive 5 node (Alert, Update) or `PATCH /api/v1/alert/{id}` to raise a counter and a last-seen time.
 
@@ -361,13 +351,13 @@ TheHive itself adds a second safety net. An alert is identified by `type`, `sour
 | Wazuh, API access | HTTP Request node | Not used yet; needed for Active Response |
 | MISP | MISP node, or HTTP Request to `/attributes/restSearch` | IOC lookup for observables; API reachable *(lab)* |
 | Cortex | Cortex node (execute analyzer, get job and job report, execute responder), or HTTP Request | Run analyzers and collect reports; API reachable *(lab)* |
-| TheHive | TheHive 5 node (alerts: create, update, search, merge into case, promote, update status; cases, observables, comments, tasks), or HTTP Request to `/api/v1/alert` | Create alerts for analysts; alert creation verified end-to-end on 2026-10-22 *(lab)* |
+| TheHive | TheHive 5 node (alerts, cases, observables, comments and tasks), or HTTP Request to `/api/v1/alert` | Alert creation and hash observables verified in the live lab PoC |
 | VirusTotal, AbuseIPDB | Through Cortex analyzers, or direct HTTP Request | Reputation of external observables only; internal addresses are not sent |
-| Redis | Redis node | Deduplication keys and daily funnel counters *(lab)* |
-| Local LLM | Ollama model node | Planned for `needs_review` alerts only |
+| Redis | n8n execution queue | Dispatches executions to the worker in the lab |
+| Local LLM | Ollama model node | Planned for `analyst_review` alerts |
 | Other systems | HTTP Request node, or a community node | APIs without a built-in node |
 
-*Table 3. Integration mechanisms for our stack in n8n. On 2026-10-22 the MISP and Cortex calls reached the APIs but their API keys were not yet configured; update this table when enrichment has been tested with keys.*
+*Table 3. Integration mechanisms for our stack in n8n.* [Live PoC and rerun](../validation/poc-live-workflow.md)
 
 The built-in nodes save configuration work, while HTTP Request nodes give full control over the request, the response and error handling. A node covers the operations its author implemented, so each operation we need should be checked against the node, as with Shuffle apps.
 
@@ -561,7 +551,7 @@ The **datastore** is a key-value store available to sensors, rules, actions and 
 - **Concurrency.** The datastore documentation says nothing about locking or atomic operations, so a "get, then set" sequence has the same race as in Shuffle. StackStorm has a separate mechanism that can close it: the `action.concurrency.attr` policy limits how many executions of an action may run at once for the same value of chosen input parameters, and either delays or cancels the excess. With a threshold of 1 on the dedup key, two alerts with the same key cannot be processed in parallel. Concurrency policies are off by default and need the coordination backend.
 - **Failure handling.** The `action.retry` policy re-runs failed or timed-out actions, but it does not apply to actions inside workflows, where the workflow engine handles retries. The idempotency requirement from Section 4.1 applies here too.
 
-Updating an existing TheHive alert would be a Python action or a generic HTTP action sending `PATCH /api/v1/alert/{id}`, with the TheHive alert ID kept in the datastore under the dedup key. A Python action could also keep using Redis `INCR` exactly as our n8n workflow does, which would preserve the atomic check.
+Updating an existing TheHive alert would be a Python or HTTP action sending `PATCH /api/v1/alert/{id}`, with the alert ID kept under the dedup key. Redis is an alternative for an atomic counter.
 
 #### Integrations
 
@@ -596,8 +586,6 @@ Apache-2.0 places no restrictions on production or commercial use, and there is 
 **Sources:** [Overview](https://docs.stackstorm.com/overview.html), [Webhooks](https://docs.stackstorm.com/webhooks.html), [Datastore](https://docs.stackstorm.com/datastore.html), [Policies](https://docs.stackstorm.com/reference/policies.html), [Authentication](https://docs.stackstorm.com/authentication.html), [RBAC](https://docs.stackstorm.com/rbac.html), [System requirements](https://docs.stackstorm.com/install/system_requirements.html), [Packs](https://docs.stackstorm.com/reference/packs.html), [Release 3.9.0](https://newreleases.io/project/github/StackStorm/st2/release/v3.9.0), [Maintainer comment on release timing](https://github.com/StackStorm/st2/discussions/6163), [TheHive pack announcement](https://stackstorm.com/2019/06/20/st2-exchange-a-beertab-pack), [Awesome TheHive list](https://github.com/TheHive-Project/awesome), [AIMultiple overview of open-source SOAR](https://aimultiple.com/open-source-soar).
 
 ## 5. Industry and commercial benchmark (optional)
-
-<!-- How our open-source pipeline compares with commercial platforms, and what SOCs and MSSPs actually use. Can be done at any time. -->
 
 **Method:** desk research (checked 2026-11-16). Vendor facts come from vendor announcements where available; integration counts and pricing models come from one 2026 buyer's guide and were not verified against each vendor. No commercial platform was tested.
 
@@ -663,8 +651,6 @@ For a commercial service, every option except StackStorm leads to a paid licence
 
 ## 6. Research questions
 
-<!-- Answered in Section 4. New questions can be added at any time. -->
-
 1. How does each tool handle deduplication and updating an existing TheHive alert?
 2. What would it take to move the current pipeline (`soar/n8n/`) to each tool: what could be reused and what would have to be rebuilt?
 3. How does each tool handle security measures?
@@ -676,13 +662,13 @@ The answers below are short summaries. Details and sources are in Section 4.
 | Engine | State store | Atomic check-and-reserve | Time window | Updating the existing TheHive alert |
 |---|---|---|---|---|
 | Shuffle | Datastore (key-value, shared in a tenant) | Not documented | Timestamp stored as the value and compared in the workflow | TheHive app; implemented in the v0.1 workflow |
-| n8n | Redis through the Redis node (lab); alternatives are the Remove Duplicates node and data tables | Yes with Redis `INCR`; not documented for the built-in alternatives | Redis time-to-live (600 s in the lab); the built-in alternatives have no expiry | TheHive 5 node or HTTP request; **not implemented**, duplicates are counted and dropped |
+| n8n | Workflow static data in the lab. Alternatives include the Remove Duplicates node, data tables and Redis | The lab uses separate reads and writes | Seven minutes from the first occurrence | The lab records duplicates in `SOC_Counters` and skips alert creation |
 | Tracecat | Tables (`core.table.*`) | Unique index with upsert, enforced by the database; to be tested | No expiry documented; timestamp column | HTTP action; no TheHive integration listed |
 | StackStorm | Datastore (key-value) | Not documented for the datastore; a concurrency policy can serialise executions per key | Native time-to-live on keys | Python or HTTP action; community pack not verified |
 
 *Table 9. Deduplication mechanisms per engine.*
 
-In every engine, updating the existing alert follows the same pattern: when the first alert is created, store the TheHive alert ID next to the dedup key; on a duplicate, read the ID and update the alert (counter, last-seen time). No engine does this automatically. The engines differ in how safely the first step can be done under concurrency, and n8n with Redis is currently the only combination where this was tested in our lab. The open item is on our side: the n8n workflow does not yet perform the update (Section 4.2).
+Updating an existing alert requires storing its TheHive ID with the deduplication key. Each repeat can then use the ID to update the occurrence count and last-seen time. Shuffle v0.1 performed this update. The published n8n workflow counts and drops repeats before enrichment (Section 4.2).
 
 ### 6.2 Moving the current pipeline to another engine
 
@@ -727,8 +713,6 @@ Requirements that are the same for every engine: HTTPS on the webhook, an authen
 
 ## 7. Summary of findings
 
-<!-- Written when Sections 4–6 are reasonably complete. A summary of trade-offs with references to Sections 3 and 4. If a finding suggests changing the engine, open a separate ADR. -->
-
 **Status of this summary:** draft for team review. Only Shuffle (v0.1) and n8n (current) were run in the lab; the findings for Tracecat and StackStorm rest on documentation.
 
 ### 7.1 Trade-offs
@@ -736,7 +720,7 @@ Requirements that are the same for every engine: HTTPS on the webhook, an authen
 | Engine | In favour | Against | Evidence |
 |---|---|---|---|
 | Shuffle | Built for SOC work; built-in Wazuh integration; apps for every tool in our stack; MFA and SAML in the free edition | One container per step; monthly app-run allowance; runtime needs the Docker socket; no atomic operation documented for the Datastore | Lab (v0.1) and docs, Section 4.1 |
-| n8n | Light stack; no execution quota; atomic deduplication with the Redis already in the stack; nodes for MISP, Cortex and TheHive; logic testable outside the engine | Team features are paid (sharing, SSO, Git, audit log); not open source; frequent critical vulnerabilities; duplicates do not yet update TheHive | Lab and docs, Section 4.2 |
+| n8n | Light stack, no execution quota, built-in MISP, Cortex and TheHive nodes, and logic that can be tested outside the engine | Paid team features, source-available licence, published security advisories and limits on workflow static data during bursts | Lab and docs, Section 4.2 |
 | Tracecat | Security-specific; YAML definitions; durable execution on Temporal; tables with unique indexes; SSO and audit logs in the open-source edition | Beta releases; 16 services; no Cortex or TheHive integration; Git sync and the REST API are paid; sandbox off by default | Docs only, Section 4.3 |
 | StackStorm | Apache-2.0 with no limits; all logic as files in Git; filtering in rules before execution; RBAC and LDAP included; native key expiry and concurrency policies | Not SOC-specific; no visual editor; heaviest to operate; slow release cadence; Python needed for nearly every integration | Docs only, Section 4.4 |
 
@@ -746,7 +730,7 @@ Requirements that are the same for every engine: HTTPS on the webhook, an authen
 
 1. **No finding suggests changing the engine again.** Each alternative would require porting the node code to Python and rebuilding the workflow (Section 6.2), and none offers a capability that our pipeline needs and n8n cannot provide. No ADR is proposed.
 2. **The move from Shuffle to n8n traded limits, not only tools.** Shuffle's limit is the app-run allowance: it counts steps, not alerts, so a pipeline with deduplication, several enrichment calls and scoring uses it up quickly (Section 4.1). n8n has no quota, but its Community edition lacks sharing, SSO, Git integration and an audit log (Sections 3.4 and 4.2).
-3. **Deduplication is safer in n8n but less complete.** Redis `INCR` gives an atomic check and a time window, which the Shuffle Datastore does not document.
+3. **The published n8n workflow counts and drops duplicates before enrichment.** It uses a seven-minute window with workflow static data. Updating an existing TheHive alert remains a separate feature.
 4. **The integration effort is nearly independent of the engine.** In all four engines Cortex and TheHive can be driven through plain HTTP calls, and Wazuh needs a small script or a URL-based secret to authenticate. A security-specific catalogue helps less than expected for this stack (Sections 3.2 and 4).
 5. **Version control separates the engines more than features do.** StackStorm is Git-native, Tracecat has reviewable YAML but paid sync, Shuffle has one-way backup to Git, and n8n needs a manual export or a generator script (Section 3.1).
 6. **Commercial platforms solve the team and support problems, not the engineering problem.** They add catalogues, case management, tenancy and support; the effort of building and maintaining the logic remains, which surveys name as the main difficulty of SOAR (Section 5.1).

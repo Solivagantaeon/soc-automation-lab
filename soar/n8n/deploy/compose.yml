@@ -5,7 +5,7 @@
 #   n8n-main    web UI and webhooks; receives Wazuh alerts and puts jobs in the queue
 #   n8n-worker  takes jobs from the queue and runs the workflows (MISP, Cortex, TheHive)
 #   n8n-runner  isolated sandbox that runs Code node scripts for the worker
-#   redis       job queue + deduplication keys and daily alert counters
+#   redis       n8n execution queue
 #   postgres    workflows, encrypted credentials and execution history
 #
 # Secrets and versions are read from .env (root-only, never committed).
@@ -13,8 +13,7 @@
 # Changes in v2:
 #   - Three networks: only caddy, main and worker can reach other hosts;
 #     postgres and redis are internal; the runner can talk only to the worker.
-#   - Redis saves every write to disk (AOF), so queued jobs and counters
-#     survive a crash.
+#   - Redis persists execution queue data with AOF.
 #   - Containers get 75 s to stop cleanly, so running workflows are not killed.
 #   - Extra hardening (no privilege escalation; the runner has no Linux
 #     capabilities and a process limit).
