@@ -1,6 +1,6 @@
 # SOC Alert Triage Automation Lab
 
-**A SOC lab where n8n triages alerts forwarded by Wazuh. The workflow checks threat intelligence, scores the evidence and records why it closed an alert or sent it to TheHive. Analysts decide how to respond.**
+A home SOC lab where an n8n workflow triages Wazuh alerts: it drops repeats, checks indicators in MISP and Cortex, then closes the alert with a recorded reason or sends it to TheHive with the evidence attached.
 
 ![Wazuh 4.14](https://img.shields.io/badge/SIEM-Wazuh_4.14-1f6feb)
 ![n8n](https://img.shields.io/badge/SOAR-n8n_2.44-ea4b71)
@@ -19,50 +19,26 @@
 </tr>
 </table>
 
-**Project overview**
-
-- **Detection:** Wazuh with Sysmon on Windows hosts, Suricata IDS on the firewall, and file integrity and web logs on Linux.
-- **Triage:** an n8n workflow normalizes the alert and drops duplicates. It looks up the indicators in MISP and sends external IPs, domains, URLs and hashes to five Cortex analyzers. Then it scores the result from 0 to 100 and records a reason for every point.
-- **Decision:** each alert that passes deduplication gets one of three outcomes. The workflow records `closed` in the audit table and sends `analyst_review` and `malicious` alerts to TheHive with the supporting evidence.
-- **Enviroment:** a segmented home lab on Proxmox with an AD domain, Windows and Linux endpoints, an attacker VLAN and a separate SOC VLAN.
-
-
-**28 November 2026 lab run.** Wazuh recorded 1,199 alerts in 13 minutes. The forwarding rules sent 15 alerts to n8n. n8n dropped six duplicates and closed one alert automatically. TheHive received the remaining eight alerts. [Run details and screenshots](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026)
+**28 November 2026 lab run:** 1,199 Wazuh alerts in 13 minutes → 15 forwarded to n8n → 6 duplicates dropped, 1 closed automatically → 8 alerts in TheHive. [Run report](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026) · [All three outcomes in the proof of concept](docs/validation/poc-live-workflow.md)
 
 ---
 
 ## The problem
 
-A Wazuh alert contains the rule that fired and the raw event. It does not say whether a file hash is known malware, whether a destination IP is reported for abuse, or whether the same alert fired a minute earlier. To answer that, an analyst queries MISP, runs Cortex analyzers and checks which host is affected, by hand, for every alert. Many alerts turn out to be repeats or benign activity: package installs, web scanners, scheduled Windows tasks.
-
-The pipeline runs these lookups before an analyst sees the alert. Repeats are dropped, external indicators are checked in MISP and Cortex, and the result is scored and recorded. An alert is closed automatically only when the lookups give a clear benign result on a host that allows it. Every other alert reaches TheHive with the lookup results attached.
+A Wazuh alert contains the rule that fired and the raw event. It does not say whether a file hash is known malware, whether a destination IP is reported for abuse, or whether the same alert fired a minute earlier, so an analyst checks MISP, Cortex and the affected host by hand, for every alert. The workflow runs these lookups before the analyst sees the alert. Repeats are dropped, a clear benign result on a host that allows it is closed with a recorded reason, and every other alert reaches TheHive with the lookup results attached.
 
 ## How it works
 
 ```mermaid
-flowchart TB
-    SYS["Sysmon<br/>Windows hosts"] --> WAZ
-    SUR["Suricata IDS<br/>on OPNsense"] --> WAZ
-    LIN["File integrity and web logs<br/>Linux server"] --> WAZ
-    WAZ["Wazuh 4.14<br/>rules and noise reduction"]
-
-    WAZ -- "HTTPS + token, level 12 and above" --> WH
-
+flowchart LR
+    WAZ["Wazuh alert<br/>level 12+"] --> DD
     subgraph N8N["n8n triage workflow"]
-        WH["Webhook"] --> NO["Normalize and extract IOCs"]
-        NO --> DD(["Duplicate check<br/>7-minute window"])
-        DD -- "new" --> EN["Enrich: MISP and Cortex"]
-        EN --> SC["Score 0-100<br/>with a reason per point"]
-        SC --> DE(["Decide<br/>score + asset inventory"])
+        DD(["Normalize,<br/>drop repeats"]) --> EN["Enrich<br/>MISP + Cortex"] --> DE(["Score 0–100,<br/>decide"])
     end
-
-    DD -- "repeat" --> CNT[("Counted<br/>and dropped")]
-    EN <--> MISP[("MISP")]
-    EN <--> CTX["Cortex: AbuseIPDB, Maltiverse,<br/>Team Cymru MHR, CIRCL, VirusTotal"]
-
-    DE -- "closed" --> AUD[("Audit log<br/>with the reason")]
-    DE -- "analyst_review" --> TH1["TheHive alert<br/>for an analyst"]
-    DE -- "malicious" --> TH2["TheHive alert<br/>marked malicious"]
+    DD -.-> DROP["repeat:<br/>dropped"]
+    DE --> AUD[("closed:<br/>audit log")]
+    DE --> TH1["analyst_review:<br/>TheHive alert"]
+    DE --> TH2["malicious:<br/>TheHive alert"]
 ```
 
 | Stage | What happens | Where |
@@ -76,57 +52,9 @@ flowchart TB
 | **Decide** | The score is combined with an asset inventory, and the alert gets one of three outcomes: `closed`, `analyst_review` or `malicious`. | [`decision.js`](soar/n8n/nodes/decision.js) |
 | **Hand over** | `analyst_review` and `malicious` go to TheHive with a severity, TLP/PAP markings, MISP references, Cortex summaries and eligible observables. The audit table records each `closed` outcome and its reason. | [`case-management/thehive/`](case-management/thehive/) |
 
+Automatic closure is deliberately narrow: it needs complete analysis, a `likely_false_positive` verdict and one non-critical host that allows it, so the domain controller and the firewall are never closed automatically. Every closure is stored in the audit table with its reason, and responding to incidents stays with the analysts ([full decision policy](docs/decisions/0003-n8n-triage-workflow.md#6-decision)).
+
 The [workflow export](soar/n8n/workflows/soc-wazuh-alert-triage.json) was tested with n8n 2.44.6. Use the [import guide](soar/n8n/README.md#import-the-triage-workflow) to configure credentials, data tables and Cortex analyzers. [ADR 0003](docs/decisions/0003-n8n-triage-workflow.md) explains the design choices.
-
-## Three live triage outcomes
-
-To test the whole chain, we caused three real events on lab machines on 14–15 November 2026, one for each outcome. Wazuh raised the alerts and the live workflow handled them. The [full report](docs/validation/poc-live-workflow.md) has every alert, execution and decision with screenshots.
-
-| | Event on a lab machine | What the threat intelligence said | Outcome |
-|---|---|---|---|
-| **1** | Admin copied jQuery from the Ubuntu package to the web root<br/><sub>rule 554, file added, level 5</sub> | CIRCL Hashlookup: a known file, trust 100. MISP: no match. | **`closed`**, score 0. Recorded with its reason in the audit log; nothing reached the analyst. |
-| **2** | A renamed `curl.exe` ran from a user's Temp folder and connected to 8.8.8.8<br/><sub>custom rule 100921, level 12, T1105</sub> | MISP: the file name appears in a report on Lazarus. AbuseIPDB: 8.8.8.8 is whitelisted. | **`analyst_review`**, score 44. TheHive alert, severity Medium, with both findings listed. |
-| **3** | The EICAR test file was written to the web root<br/><sub>rule 554, file added, level 5</sub> | Team Cymru MHR: 97% antivirus detection. CIRCL: a known file. | **`malicious`**, score 25. TheHive alert, severity High, with the three hashes attached. |
-
-Scenarios 1 and 3 used the same Wazuh rule, host and asset policy. The workflow closed the jQuery alert. It sent the EICAR alert to TheHive as `malicious` because the analysis was complete and the Team Cymru MHR detection met the threshold even at a score of 25.
-
-![TheHive alert created for the EICAR file](docs/images/thehive/92-s3-thehive-alert.png)
-
-<sub>Scenario 3 in TheHive: severity High, the reason for the decision, each hash with its verdict, and all six Cortex results. The analyst does not need to open n8n.</sub>
-
-<details>
-<summary>Scenario 2 in TheHive: analyst review</summary>
-
-![TheHive alert created for scenario 2](docs/images/thehive/92-s2-thehive-alert.png)
-
-MISP matched the filename `Updater.exe`, and AbuseIPDB whitelisted the destination IP. The workflow routed the alert to analyst review with a score of 44. This screenshot is from the original PoC. A later regression run verified the corrected verdict for an IP with conflicting evidence. [Regression check #97](docs/validation/regression-after-bug-fixes.md#97-thehive-shows-conflicting-evidence-for-an-ip)
-
-</details>
-
-Rule 554 is level 5, below the default level-12 filter, so for scenarios 1 and 3 a second integration block forwarded that one rule ([details](docs/validation/poc-live-workflow.md#wazuh-integration-for-the-poc)). Each run also showed something to fix. The fixes and their re-tests are in [`regression-after-bug-fixes.md`](docs/validation/regression-after-bug-fixes.md).
-
-## Design principles
-
-- **Automatic closure requires complete analysis and a matching asset policy.** The alert needs a `likely_false_positive` verdict, an eligible external observable, and one matching non-critical asset that allows automatic closure. Conflicting evidence or a strong malicious signal prevents closure.
-- **Critical assets are never closed automatically.** In this lab that means the domain controller and the firewall.
-- **Strong signals can override a low score.** With complete analysis, an eligible observable and no conflicting evidence, a strong signal or a `high` scoring verdict routes the alert to `malicious`. Strong signals include a `soc-lab:malicious` MISP tag, a malicious Maltiverse classification, at least 50% detection in Team Cymru MHR or at least 10 VirusTotal detections.
-- **Every automatic closure has a reason.** It is stored in an audit table: outcome, reason code, score and execution ID.
-- **MISP and Cortex failures are recorded.** After retries, failures go to an error branch and the other sources can still return results. Incomplete analysis routes the alert to `analyst_review`.
-- **Cortex receives eligible indicators.** The workflow filters observables before sending IPs, domains, URLs and hashes to Cortex. MISP lookups run in the lab.
-- **Analysts decide on incident response.** The workflow handles triage and records why it closed or routed an alert.
-
-## What this project demonstrates
-
-| Skill | Evidence in this repository |
-|---|---|
-| Detection engineering | A custom Sysmon rule for a common dropper pattern (Temp executable connecting out, T1105) and 28 scoped noise-reduction rules documented with their matching conditions. [Wazuh rules](detection/wazuh/rules/) |
-| SOAR engineering | A 10-stage n8n workflow with 17 JavaScript Code nodes, deployed in queue mode (main, worker, task runner, PostgreSQL, Redis) behind Caddy: [`soar/n8n/`](soar/n8n/) |
-| Threat intelligence | MISP and five Cortex analyzers, with explicit rules for weak indicators (a file name counts less than a hash) and for sources that disagree: [`enrichment/`](enrichment/) |
-| Explainable decisions | Scoring with configurable weights and a reason for every point, plus a decision policy based on asset criticality: [`score.js`](soar/n8n/nodes/score.js), [`decision.js`](soar/n8n/nodes/decision.js) |
-| Testing and validation | A live proof of concept, regression tests after the fixes, unit tests and a test suite for the scoring logic: [`docs/validation/`](docs/validation/), [`tests/`](tests/) |
-| Secure development | Secret scanning of the full history (gitleaks), a check for personal data in every commit, OCR scanning of every screenshot, pre-commit hooks and sanitized workflow exports: [`.github/workflows/checks.yml`](.github/workflows/checks.yml), [`scripts/`](scripts/), [`SECURITY.md`](SECURITY.md) |
-| Engineering judgement | Architecture decision records and a comparison of four SOAR engines (Shuffle, n8n, Tracecat, StackStorm): [`docs/decisions/`](docs/decisions/), [`soar-engine-comparison.md`](docs/research/soar-engine-comparison.md) |
-| Teamwork | Issue → branch → pull request with review, one owner per workflow stage, [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
 ## Tech stack
 
@@ -142,71 +70,27 @@ Rule 554 is level 5, below the default level-12 filter, so for scenarios 1 and 3
 | Attack simulation | Kali Linux |
 | Repository tooling | GitHub Actions, gitleaks, pre-commit, Python and Node.js test scripts |
 
-## Lab environment
+Everything runs on one Proxmox host. OPNsense separates the management, victim, SOC and attacker networks and provides a WireGuard VPN for the team; the attacker network cannot reach the SOC or management networks. Details are in [`infrastructure/lab-setup.md`](infrastructure/lab-setup.md).
 
-The lab runs on one Proxmox host. OPNsense routes and filters traffic between the network segments:
+The first version, [`v0.1`](https://github.com/Solivagantaeon/soc-automation-lab/tree/v0.1), ran on Shuffle and is archived in [`soar/shuffle/`](soar/shuffle/). We moved to n8n because Shuffle's on-premises run limit counts workflow steps, not alerts ([comparison of four SOAR engines](docs/research/soar-engine-comparison.md#72-findings)).
 
-| Segment | Role |
-|---|---|
-| Management | Proxmox and OPNsense administration |
-| VICTIM | AD domain, Windows and Linux endpoints, an intentionally vulnerable web app |
-| SOC | Wazuh, n8n, MISP, Cortex and TheHive |
-| ATTACK | Kali Linux. It can reach VICTIM, but not the SOC or management networks. |
-| VPN | WireGuard access for the team |
-
-All addresses are private lab ranges. The lab setup is in [`infrastructure/lab-setup.md`](infrastructure/lab-setup.md), and the connections between components are in [`docs/architecture/architecture.md`](docs/architecture/architecture.md).
-
-## Where to start
+## Where to find what
 
 | If you want to... | Start with |
 |---|---|
-| See the pipeline working | [Live proof of concept](docs/validation/poc-live-workflow.md) |
-| Understand the design | [ADR 0003: triage workflow](docs/decisions/0003-n8n-triage-workflow.md), then [architecture](docs/architecture/architecture.md) |
-| Know why n8n and not Shuffle | [SOAR engine comparison](docs/research/soar-engine-comparison.md#72-findings) |
-| Read the code | [`soar/n8n/nodes/`](soar/n8n/nodes/), starting with [`score.js`](soar/n8n/nodes/score.js) and [`decision.js`](soar/n8n/nodes/decision.js) |
+| See the pipeline working | [Proof-of-concept report](docs/validation/poc-live-workflow.md) and the other [validation reports](docs/validation/) |
+| Understand the design | [ADR 0003](docs/decisions/0003-n8n-triage-workflow.md), the [architecture](docs/architecture/architecture.md) and the other [decision records](docs/decisions/) |
+| Read the workflow code | [`soar/n8n/nodes/`](soar/n8n/nodes/), starting with [`score.js`](soar/n8n/nodes/score.js) and [`decision.js`](soar/n8n/nodes/decision.js) |
 | Run the workflow yourself | [Deploy n8n](docs/runbooks/n8n-deploy.md) → [import the workflow](soar/n8n/README.md#import-the-triage-workflow) → [build and test each node](docs/runbooks/n8n-triage.md) |
-| Rebuild the lab | [Lab setup](infrastructure/lab-setup.md) and the [runbooks](docs/runbooks/) |
-
-## Repository map
-
-| Folder | Contents |
-|---|---|
-| [`detection/`](detection/) | Wazuh rules and integration, Sysmon and Suricata notes |
-| [`soar/`](soar/) | n8n deployment, workflow export, Code node sources and the shared alert schema. Shuffle v0.1 is kept as an archive. |
-| [`enrichment/`](enrichment/) | MISP and Cortex configuration and analyzer notes |
-| [`case-management/`](case-management/) | TheHive configuration and alert format |
-| [`infrastructure/`](infrastructure/) | Proxmox host, VLANs, virtual machines |
-| [`docs/`](docs/) | Architecture, decision records, research, runbooks, validation reports, screenshots |
-| [`samples/`](samples/) | Anonymized sample alerts and enrichment results |
-| [`metrics/`](metrics/) | Alert-volume measurements and collection scripts |
-| [`scripts/`](scripts/), [`tests/`](tests/) | Repository checks: secret and personal-data scanner, screenshot OCR check, syntax validation, unit tests |
-
-## Project history
-
-| When | Milestone |
-|---|---|
-| October 2026 | Lab built: network segmentation, Wazuh agents on every host, Sysmon, Suricata, TheHive and Cortex, MISP. |
-| October 2026 | **v0.1:** the first pipeline on Shuffle. It is frozen under the tag [`v0.1`](https://github.com/Solivagantaeon/soc-automation-lab/tree/v0.1) and archived in [`soar/shuffle/`](soar/shuffle/). |
-| 22 October 2026 | Switched to n8n. Shuffle's on-premises run limit counts workflow steps, not alerts, so a pipeline with several enrichment calls per alert used it up quickly ([findings](docs/research/soar-engine-comparison.md#72-findings)). |
-| 31 October 2026 | First complete run: a web attack from Kali raised a Wazuh alert that went through MISP and Cortex into TheHive ([report](docs/validation/e2e-first-run.md)). |
-| November 2026 | The team built the workflow stage by stage, one owner per stage ([ADR 0003](docs/decisions/0003-n8n-triage-workflow.md)). |
-| 14–15 November 2026 | Live proof of concept with all three outcomes, followed by fixes and regression tests. |
-| 28 November 2026 | Lab workflow synchronized with the repository and re-tested ([report](docs/validation/poc-live-workflow.md#re-run-on-28-november-2026)). |
-
-## Next steps
-
-Planned:
-- Wazuh Active Response with a timeout, used only after an analyst approves it.
-- A local LLM (Ollama) to help the analyst with alerts sent for review.
-- Grouping related alerts into cases in TheHive.
+| See the detection rules | [`detection/`](detection/): Wazuh rules and integration, Sysmon and Suricata notes |
+| See the threat intelligence and case setup | [`enrichment/`](enrichment/) for MISP and Cortex, [`case-management/`](case-management/) for TheHive |
+| Rebuild the lab | [`infrastructure/`](infrastructure/), the [lab setup](infrastructure/lab-setup.md) and the [runbooks](docs/runbooks/) |
+| Use sample data | [`samples/`](samples/) for anonymized alerts and enrichment results, [`metrics/`](metrics/) for alert-volume measurements |
+| See how the repository is kept clean | [`SECURITY.md`](SECURITY.md), [`scripts/`](scripts/) and [`tests/`](tests/): secret, personal-data and screenshot checks, unit tests |
 
 ## Team
 
-We’re a group of friends who all want to get better at cybersecurity.
-
-It is a side project, separate from our jobs. We built it on our own hardware, in our own time, and it uses no employer systems or data.
-
-We run it like a real team. Work starts as an issue, every change goes through a pull request and a review, and each workflow stage has its own owner (listed in [ADR 0003](docs/decisions/0003-n8n-triage-workflow.md#decision)). Everyone who contributed is on the [contributors page](https://github.com/Solivagantaeon/soc-automation-lab/graphs/contributors).
+We are a group of friends building this as a side project to get better at cybersecurity, on our own hardware and time, with no employer systems or data. Every change goes through an issue, a pull request and a review, and each workflow stage has its own owner ([ADR 0003](docs/decisions/0003-n8n-triage-workflow.md#decision), [contributors](https://github.com/Solivagantaeon/soc-automation-lab/graphs/contributors)).
 
 ## Disclaimer
 
