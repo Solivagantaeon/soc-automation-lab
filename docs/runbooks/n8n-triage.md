@@ -1731,3 +1731,149 @@ The duplicate and TheHive-skipped branch tests are treated as PASS for this task
 | TheHive-created counter is missing | The TheHive creation node failed, or its successful output is not connected to the counter branch | Inspect the `Create an alert` execution and parallel connection |
 | TheHive-skipped counter is missing | The TRUE output of `If` did not execute, or it is not connected to the counter branch | Inspect the `If` output and counter connection |
 
+## 11. Ollama advisory review
+The pilot used the main workflow and a sub-workflow named `Ollama - TheHive Review` in the same project. Set up the HTTPS endpoint and save the **Ollama account** credential before wiring the review. [v1.0 workflow export](../../soar/n8n/workflows/soc-wazuh-alert-triage.json) · [Ollama API setup](ollama-deploy.md#3-connect-n8n-to-the-gateway)
+
+The parent calls the child after `Decision`, `Apply TheHive Handling Policy`, and `Build TheHive Alert`. The TheHive branch handles `analyst_review` and `malicious`. The `closed` branch goes to audit and counters. A model recommendation to open a case goes in the alert description for the analyst to review.
+
+### Set up the workflows
+
+1. Create `Ollama - TheHive Review` workflow in the same project. Create the audit table and build the child nodes below. Enable the sub-workflow trigger and save the child.
+2. Add the two parent nodes below and update `Prepare TheHive Observables` in the pilot copy. Select the child by name in **Execute Sub-workflow**. Use **Create an alert** with **Map Automatically** and retain its outgoing connection to `Count - TheHive Alert Created`.
+3. Run the synthetic replays in the editor. The pinned **Webhook** output supplies the input to the pilot.
+
+### Parent workflow nodes
+
+On the TheHive branch, wire `Build TheHive Alert` → `Call 'Ollama - TheHive Review'` → `Prepare TheHive Handoff` → `Create an alert` → `Prepare TheHive Observables` → `Create an observable`.
+
+#### Node: Call 'Ollama - TheHive Review'
+
+Use **Execute Sub-workflow** and configure these settings.
+
+| Setting | Value |
+|---|---|
+| Source | Database |
+| Workflow | `Ollama - TheHive Review` |
+| Mode | Run once for each item |
+| Wait for Sub-Workflow Completion | On |
+| Settings → Always Output Data | On |
+| Settings → On Error | Continue |
+
+Pass the incoming candidate item through to the child. Keep the exact name `Build TheHive Alert` because the handoff reads its items. **Continue** passes execution errors onward and **Always Output Data** supplies an empty item when the child returns no result. The handoff can then mark the original alert `pending_review`. [n8n node settings](https://docs.n8n.io/workflows/components/nodes/)
+
+#### Node: Prepare TheHive Handoff
+
+Use a **Code** node, **JavaScript**, **Run Once for All Items**. Paste [`prepare-thehive-handoff.js`](../../soar/n8n/nodes/ollama/prepare-thehive-handoff.js). It matches child reviews to the builder's `sourceRef`, reuses the original alert fields and adds the `[OLLAMA REVIEW]` block to the description and an `ollama:<status>` tag. When a matching review is missing, it writes `pending_review` and passes the alert to the existing TheHive node.
+
+#### Node: Prepare TheHive Observables (pilot copy)
+
+Use **JavaScript**, **Run Once for All Items**. Paste the pilot [`prepare-thehive-observables.js`](../../soar/n8n/nodes/ollama/prepare-thehive-observables.js). It reads the saved candidate from `Prepare TheHive Handoff` and pairs it with the returned TheHive alert ID. It emits one item per original eligible observable. An empty list ends the branch after alert creation.
+
+### Child workflow nodes
+
+![Ollama child workflow layout during standalone testing](../images/n8n/ollama-01-subworkflow-layout.png)
+
+The screenshot shows the standalone setup. `Create Review Table` and `Synthetic TheHive Candidate` bootstrapped that test. Use the enabled `Receive TheHive Candidate` trigger for calls from the parent.
+
+#### Data table: SOC_LLM_Review
+
+Create `SOC_LLM_Review` in the same n8n project. Add these eight **String** columns. If the table was created during the earlier pilot, add `triage_json` and refresh the column mapping in the insert node.
+
+| Column | Contents |
+|---|---|
+| `source_ref` | TheHive candidate `sourceRef` |
+| `review_status` | `approved`, `declined` or `pending_review` |
+| `analyst_note` | Model explanation or validation failure reason |
+| `model` | Model tag used for inference |
+| `prompt_version` | Prompt format version |
+| `execution_id` | Child n8n execution ID |
+| `candidate_json` | Full review packet as JSON text |
+| `triage_json` | Recommendation, cited evidence, next step and safeguards as JSON text |
+
+Treat the table like alert data because `candidate_json` includes event details. Use `source_ref` and `execution_id` together when comparing a review with an analyst's disposition. The pilot stores those inputs for evaluation. Model weights stay fixed during inference, and the prompt's `verifiedExamples` list starts empty.
+
+#### Node: Receive TheHive Candidate
+
+Use **When Executed by Another Workflow**. Set **Input data mode** to **Accept all data** and connect it to `Prepare TheHive Review`. The next node checks the required alert fields and observables.
+
+#### Node: Prepare TheHive Review
+
+Use **Code**, **JavaScript**, **Run Once for Each Item** with [`prepare-thehive-review.js`](../../soar/n8n/nodes/ollama/prepare-thehive-review.js). It retains the original item and serialises the alert fields, full `thehive_observables` list, evidence IDs and false-positive safeguards into the review packet. Evidence IDs refer to entries derived from Wazuh, MISP, Cortex, scoring and asset inventory. The prompt treats alert text as evidence.
+
+The pilot reserves `768` output tokens and `256` tokens for the chat template, using a conservative UTF-8 byte budget with a `16,384`-token context. An oversized packet stays whole and goes to `pending_review` without an inference request.
+
+#### Node: Full Candidate Fits?
+
+Use **If** with the boolean expression `{{ $json.fits }}` and the **is true** operation. Connect **true** to `Review with Ollama` and **false** to `Validate TheHive Review`. Connect the Ollama output to the same validator.
+
+#### Node: Review with Ollama
+
+Use the native **Ollama** node. Set the options exactly as below. Keep the raw response so the validator can inspect `message.content`, `done` and `done_reason`.
+
+| Setting | Value |
+|---|---|
+| Credential | Ollama account |
+| Resource / operation | Text / Message a Model |
+| Model | `qwen2.5:1.5b` |
+| Message role and content | User, `{{ $json.packet }}` |
+| System Message | `{{ $json.system_message }}` |
+| Temperature | `0` |
+| Max Tokens | `{{ $json.output_tokens }}` |
+| Context Length | `{{ $json.context_tokens }}` |
+| Simplify Output | Off |
+| Settings → On Error | Continue |
+
+![Native Ollama node parameters](../images/n8n/ollama-02-native-node-settings.png)
+
+#### Node: Validate TheHive Review
+
+Use **Code**, **JavaScript**, **Run Once for Each Item** with [`validate-thehive-review.js`](../../soar/n8n/nodes/ollama/validate-thehive-review.js). It validates the model name, completion marker, output fields and evidence IDs. Prompt version `thehive-review-v3.1` asks for five short lines.
+
+```text
+ACTION: analyst_review
+FP: unknown
+EVIDENCE: E1, E2
+REASON: The source reports need verification.
+NEXT: Check the originating process in the Wazuh event.
+```
+
+The validator also accepts the earlier JSON fields when valid. It retains the model's original action separately from the checked recommendation. A MISP `to_ids=true` hit, conflicting sources, incomplete enrichment, unverified or critical asset, or a deterministic malicious signal can block a likely-false-positive recommendation. When evidence conflicts and the deterministic outcome is `analyst_review`, the guard changes an escalation suggestion to `analyst_review`. The false-positive estimate is unavailable when sources conflict or enrichment is incomplete.
+
+#### Node: Record TheHive Review
+
+Connect the validator to a **Data Table** node. Select **Row → Insert**, choose `SOC_LLM_Review` and map each column to the input field of the same name, for example `source_ref` to `{{ $json.source_ref }}`. Use the eight columns above. Check that the output row contains the original `source_ref`, `review_status` and both JSON strings.
+
+#### Node: Return Reviewed Alert
+
+Use **Code**, **JavaScript**, **Run Once for Each Item** with [`return-reviewed-alert.js`](../../soar/n8n/nodes/ollama/return-reviewed-alert.js). Connect it after the table insert and keep it last in the child. It matches the saved row to the original candidate and returns the original item plus `llm_review`.
+
+### Interpret the review
+
+| Status | Meaning | What the parent sends |
+|---|---|---|
+| `approved` | A complete model review recommended analyst review or escalation | Original alert, observables and the checked recommendation |
+| `declined` | A complete model review suggested a likely false positive | Original alert and observables. The analyst can see the model's suggestion and any safeguard that overrode it. |
+| `pending_review` | The result was missing, over budget, truncated, invalid, or the child could not complete | Original alert and observables, marked for manual review |
+
+The structured **Recommendation** field is advisory. `Escalate to a case now: Yes` means the model review recommends escalation. The workflow still creates a TheHive **alert**. Treat any model percentage as an uncalibrated estimate. Compare the free-text reasoning with the actual score, asset inventory and sources.
+
+If `pending_review` appears, use the execution ID to open the child. Check `Full Candidate Fits?`, the raw Ollama output and `Record TheHive Review`. A `done_reason` of `length` means the model used its response budget. A connection error or JSON parsing error has a different cause. For a failed table insert, check the selected table and all eight mapped columns. The parent can still write the alert with fallback metadata while the child leaves no table row.
+
+### Lab results
+
+These results and screenshots come from the 22–23 November 2026 pilot. 
+
+| Run | Evidence | Result in TheHive |
+|---|---|---|
+| Initial handoff, child `16747` | Valid review included a note. MISP and Maltiverse disagreed on `example.com`. | Alert `~409735240` showed `[OLLAMA REVIEW]` and had one domain observable. |
+| Output-format fallback, child `16749` | The earlier parser could not parse the model response as JSON. | The alert still arrived with `pending_review`. The later prompt switched to five short lines. |
+| Conflict guard, parent `16752` / child `16753` | MISP event `1639` had `to_ids=true` for `example.com`. Maltiverse allowlisted it. Score `49`, asset criticality `unknown`. The guard changed `escalate_to_case` to `analyst_review`. | Alert `~450695216` was `New`, `MEDIUM` and had one domain observable. The false-positive estimate was undetermined. |
+| Issue #55 replay, parent `16754` / child `16755` | MISP returned attribute `586697` in event `1687` for `10.10.30.100`. Score `44` came from the rule level (`14`) and MISP (`30`). Cortex skipped the private IPs, internal hostname and relative path. The deterministic outcome was `analyst_review` with `no_eligible_observable`. | Alert `~327807224` was `New`, `MEDIUM`, with the Ollama review and zero observables. Ollama recommended escalation and estimated `50%` false-positive likelihood. The source event and independent evidence still need analyst verification. |
+
+The conflict run's free-text reason described the score as high and cited asset criticality. The recorded score was `49` (medium) and criticality was `unknown`. Check the original evidence when the model's explanation adds an unsupported claim.
+
+The screenshots show the earlier successful handoff `16747`. The final two rows above come from the saved n8n execution outputs and TheHive create responses.
+
+![TheHive alert description with the Ollama review and deterministic decision](../images/thehive/ollama-01-review-on-alert.png)
+
+![The same TheHive alert with its domain observable](../images/thehive/ollama-02-alert-observable.png)
