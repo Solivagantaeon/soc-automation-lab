@@ -9,6 +9,8 @@
 | `make-env.sh` | Generates `.env` (mode 600) with pinned versions, addressing and random secrets; never overwrites an existing `.env`, prints only variable names and checks the result with `docker compose config -q` | `/opt/n8n/make-env.sh` (root only, mode 700) |
 | [`../workflows/soc-queue-smoke-test.json`](../workflows/soc-queue-smoke-test.json) | Test workflow (Webhook → Code → Respond to Webhook) that echoes the posted JSON; proves the path webhook → queue → worker → runner works (runbook step 8.2). Kept in `workflows/` with the other n8n workflows | `/opt/n8n/soc-queue-smoke-test.json` |
 
+For the Ollama pilot, configure the gateway credential and add its CA to `n8n-main` and `n8n-worker` if it uses a private issuer. [Certificate setup](../../../docs/runbooks/ollama-deploy.md#trust-a-private-ca)
+
 ## Values to change on another environment
 
 | Variable | Our lab | Meaning |
