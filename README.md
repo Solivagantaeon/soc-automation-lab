@@ -55,6 +55,12 @@ Automatic closure is deliberately narrow: it needs complete analysis, a `likely_
 
 The [workflow export](soar/n8n/workflows/soc-wazuh-alert-triage.json) was tested with n8n 2.44.6. Use the [import guide](soar/n8n/README.md#import-the-triage-workflow) to configure credentials, data tables and Cortex analyzers. [ADR 0003](docs/decisions/0003-n8n-triage-workflow.md) explains the design choices.
 
+### Ollama review
+
+In a v1.0 triage workflow, n8n sends selected alert candidates to Ollama through a private HTTPS gateway. The gateway restricts access to n8n and requires a bearer token. n8n adds the checked recommendation to the TheHive alert for analyst review. The deterministic decision controls alert delivery. [v1.0 release](https://github.com/Solivagantaeon/soc-automation-lab/releases/tag/v1.0)
+
+[Ollama pilot](enrichment/ollama/) · [Connect the Ollama API](docs/runbooks/ollama-deploy.md) · [Configure and test the review](docs/runbooks/n8n-triage.md#11-ollama-advisory-review)
+
 ## Tech stack
 
 | Layer | Tools |
@@ -65,6 +71,7 @@ The [workflow export](soar/n8n/workflows/soc-wazuh-alert-triage.json) was tested
 | SOAR | n8n 2.44.6 in queue mode, PostgreSQL 17, Redis 7.4, Caddy 2.11 (Docker Compose) |
 | Threat intelligence | MISP (misp-docker), Cortex 4.1.0 |
 | Case management | TheHive 5.8.0 |
+| Advisory review | Ollama `qwen2.5:1.5b` through a private HTTPS gateway |
 | Endpoints | Windows Server 2022 (AD DS, DNS), Windows 10 and 11, Ubuntu 24.04 with nginx and DVWA |
 | Attack simulation | Kali Linux |
 | Repository tooling | GitHub Actions, gitleaks, pre-commit, Python and Node.js test scripts |
