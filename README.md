@@ -90,6 +90,7 @@ The first version, [`v0.1`](https://github.com/Solivagantaeon/soc-automation-lab
 | Understand the design | [ADR 0003](docs/decisions/0003-n8n-triage-workflow.md), the [architecture](docs/architecture/architecture.md) and the other [decision records](docs/decisions/) |
 | Read the workflow code | [`soar/n8n/nodes/`](soar/n8n/nodes/), starting with [`score.js`](soar/n8n/nodes/score.js) and [`decision.js`](soar/n8n/nodes/decision.js) |
 | Run the workflow yourself | [Deploy n8n](docs/runbooks/n8n-deploy.md) → [import the workflow](soar/n8n/README.md#import-the-triage-workflow) → [build and test each node](docs/runbooks/n8n-triage.md) |
+| Add the Ollama review | [Ollama runbook](docs/runbooks/ollama-deploy.md) and [pilot nodes](docs/runbooks/n8n-triage.md#11-ollama-advisory-review) |
 | See the detection rules | [`detection/`](detection/): Wazuh rules and integration, Sysmon and Suricata notes |
 | See the threat intelligence and case setup | [`enrichment/`](enrichment/) for MISP and Cortex, [`case-management/`](case-management/) for TheHive |
 | Rebuild the lab | [`infrastructure/`](infrastructure/), the [lab setup](infrastructure/lab-setup.md) and the [runbooks](docs/runbooks/) |
