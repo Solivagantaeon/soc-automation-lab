@@ -44,5 +44,6 @@ The matrix deliberately separates **observed collection** from **workflow/integr
 | Shuffle | MISP `10.10.20.50` | `443/TCP` (HTTPS, standard) | MISP API key | Threat-intelligence lookup; workflow route |
 | Shuffle | TheHive `10.10.20.247` | `9000/TCP` (service default; or configured proxy) | TheHive API key | Alert/case creation; test records visible |
 | TheHive | Cortex (same Docker host) | `9001/TCP` (internal service default) | Cortex API key | Case-management analyzer integration / architecture route |
+| n8n main and worker | Configured Ollama gateway | Private HTTPS | TLS trust, source allowlist and bearer token | Credential test, model discovery and advisory inference |
 
 **Protocol notes:** `1514/TCP` and `1515/TCP` are the observed listener sockets on VM 203. HTTPS `3443` for Shuffle matches the lab UI access used in configuration testing; the internal Cortex/TheHive and MISP ports follow product deployment conventions rather than a full audited firewall ruleset. Connectivity within Docker networks should be checked against the actual Compose service names and proxy mappings before building an allowlist.
