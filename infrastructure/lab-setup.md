@@ -28,6 +28,10 @@ Single-host lab on **Proxmox VE 9.2**. Firewall/router: **OPNsense** with VLAN-a
 
 Suricata runs on OPNsense; its alerts are shipped to Wazuh by a Wazuh agent on the firewall.
 
+### Ollama integration
+
+The n8n pilot uses a private HTTPS endpoint for the Ollama API. Configure TLS trust and the bearer credential before running a synthetic replay. [Ollama runbook](../docs/runbooks/ollama-deploy.md#3-connect-n8n-to-the-gateway)
+
 ## Build order
 
 1. Proxmox host, bridges (`vmbr0` uplink, `vmbr1` VLAN-aware trunk).
