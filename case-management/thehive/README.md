@@ -6,6 +6,8 @@ TheHive is the analyst-facing end of the pipeline. The n8n triage workflow creat
 
 Wazuh → n8n (enrichment, scoring, decision) → **TheHive**
 
+In the [Ollama pilot](../../docs/runbooks/n8n-triage.md#11-ollama-advisory-review), the alert description includes `[OLLAMA REVIEW]` with a recommendation and evidence. The analyst reviews that recommendation before deciding whether to promote the alert to a case.
+
 In v0.1, Shuffle created the TheHive alerts and updated an existing alert on repeats; that integration (issue #11) is archived in [`soar/shuffle/docs/thehive-alerts.md`](../../soar/shuffle/docs/thehive-alerts.md).
 
 ## What is in this folder
