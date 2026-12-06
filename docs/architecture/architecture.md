@@ -79,6 +79,27 @@ sequenceDiagram
 
 Workflow overview screenshot: [Shuffle editor](../images/shuffle/06-shuffle-running.png). TheHive output screenshot: [test alerts](../images/thehive/06-thehive-running.png). Successful operation of specific enrichment providers requires validation of their corresponding workflow executions.
 
+## Ollama pilot
+
+The n8n worker sends a review packet with the TheHive alert fields, eligible observables and evidence references. The gateway restricts access to the configured n8n sources and verifies the bearer token. n8n validates the gateway's TLS certificate.
+
+```mermaid
+sequenceDiagram
+    participant N as n8n worker
+    participant G as Private HTTPS gateway
+    participant O as Ollama API
+    N->>G: POST /api/chat with bearer token
+    G->>O: Forward review request
+    O-->>G: Model response
+    G-->>N: Response for validation
+```
+
+The main n8n instance uses `GET /api/tags` to check the credential and list models. The worker calls `POST /api/chat` during review. Both services need access to the gateway and trust its certificate.
+
+n8n records the review and adds it to the TheHive alert. An unavailable or invalid response is marked `pending_review` and the alert continues to TheHive. The pilot runs in a copy of the released n8n workflow. The deterministic outcome controls delivery, and the analyst decides whether to open a case.
+
+[Ollama API setup](../runbooks/ollama-deploy.md) · [Pilot nodes and validation](../runbooks/n8n-triage.md#11-ollama-advisory-review)
+
 ## Key design decisions
 
 1. **Alert routing:** all Wazuh alerts (level ≥ 3) are sent to Shuffle; filtering, deduplication and enrichment happen in the workflow (ADR 0001).
@@ -96,4 +117,5 @@ Deployment, ports, independent health checks and troubleshooting are documented 
 | Detection | [Wazuh](../../detection/wazuh/README.md), [Sysmon](../../detection/sysmon/README.md), [Suricata](../../detection/suricata/README.md) |
 | SOAR | [n8n](../../soar/n8n/README.md) |
 | Enrichment | [Cortex](../../enrichment/cortex/README.md), [MISP](../../enrichment/misp/README.md) |
+| Advisory review | [Ollama](../../enrichment/ollama/README.md) |
 | Case management | [TheHive](../../case-management/thehive/README.md) |
