@@ -1,121 +1,66 @@
 # Architecture
 
-> Documentation baseline: 18 October 2026. The diagram and [communication matrix](../../infrastructure/README.md#2-communication-matrix) use the same component names and transport assumptions. Solid lines indicate observed ingestion or implemented/tested paths; dashed lines represent architecture/integration paths whose individual results are validated separately.
+The core SOC Automation Lab runs on a single Proxmox VE 9.2 host. OPNsense routes and filters traffic between network segments. Wazuh detects security events, n8n runs the active SOAR workflow, and analysts investigate the resulting alerts in TheHive.
 
 ## Network segmentation
 
-| Segment | Subnet | Role |
-|---|---|---|
-| Management | `10.10.99.0/24` | Proxmox and OPNsense administration |
-| VICTIM | `10.10.10.0/24` | AD domain and Windows endpoints |
-| SOC | `10.10.20.0/24` | SIEM, SOAR, enrichment, case management |
-| ATTACK | `10.10.30.0/24` | Kali attack simulation |
-| VPN | `10.10.250.0/24` | WireGuard access for administrators |
+| Segment | VLAN | Subnet | Role |
+|---|---|---|---|
+| Management | — | `10.10.99.0/24` | Proxmox and OPNsense administration |
+| VICTIM | 10 | `10.10.10.0/24` | Active Directory and monitored Windows and Linux endpoints |
+| SOC | 20 | `10.10.20.0/24` | Wazuh, n8n, Cortex, MISP, TheHive, and internal DNS |
+| ATTACK | 30 | `10.10.30.0/24` | Kali Linux for controlled lab tests |
+| VPN | — | `10.10.250.0/24` | WireGuard access for administrators |
 
-Refer to [lab setup](../../infrastructure/lab-setup.md) for segmentation and policies. The lab is isolated from the home network.
+See the [lab setup guide](../../infrastructure/lab-setup.md) for the host inventory and network configuration.
 
 ## Component communication diagram
 
-```mermaid
-flowchart LR
-    subgraph VICTIM["VICTIM network"]
-        SYS["Sysmon: Windows hosts"]
-        WINA["Wazuh agents: Windows"]
-        LINA["Wazuh agent: SOC-LIN-01"]
-        SYS -->|"local EventChannel"| WINA
-    end
-    subgraph FW["OPNsense"]
-        SUR["Suricata IDS"]
-        FWA["Wazuh agent: opnsense"]
-        SUR -->|"local IDS logs"| FWA
-    end
-    subgraph SOC["SOC network"]
-        WAZ["Wazuh: 10.10.20.243"]
-        SH["Shuffle: 10.10.20.245"]
-        CTX["Cortex: 10.10.20.247"]
-        MISP["MISP: 10.10.20.50"]
-        TH["TheHive: 10.10.20.247"]
-        A["Authorized SOC analyst"]
-    end
-    WINA -->|"1514/TCP: agent key"| WAZ
-    WINA -.->|"1515/TCP: enrollment"| WAZ
-    LINA -->|"1514/TCP: agent key"| WAZ
-    FWA -->|"1514/TCP: agent key"| WAZ
-    WAZ -->|"HTTPS 3443: webhook"| SH
-    SH -.->|"9001/TCP: API key"| CTX
-    SH -.->|"443/TCP: API key"| MISP
-    SH -->|"9000/TCP default or proxy: API key"| TH
-    TH -.->|"9001/TCP internal: API key"| CTX
-    A -->|"443/TCP: Wazuh Dashboard session"| WAZ
-```
-
-**Matrix scope:** endpoints may also use `1515/TCP` during registration; Wazuh Dashboard is exposed via `443/TCP`, Manager REST API via `55000/TCP`. The default Cortex/TheHive service ports are private service conventions, not substitutes for inspecting Docker's actual published ports.
+![SOC Automation Lab network topology and alert flow](../images/architecture/lab-overview.png)
 
 ## Triage workflow
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant W as Wazuh manager
-    participant S as Shuffle
-    participant C as Cortex
-    participant M as MISP
-    participant T as TheHive
-    participant A as Analyst
-    W->>S: Selected alert JSON to private webhook
-    S->>S: Normalize fields, extract observables and deduplicate
-    opt Enabled analyzer route
-        S->>C: Submit authorized analyzer job
-        C-->>S: Report / verdict
-    end
-    opt MISP lookup route
-        S->>M: Search for matching observables
-        M-->>S: Matches or no-match result
-    end
-    S->>S: Score, group and select triage outcome
-    S->>T: Create analyst-facing alert/case record
-    T-->>A: Alert available for review
-```
+1. **Collect and detect.** Wazuh agents collect Windows events, including Sysmon, Linux system logs, and Suricata logs from OPNsense. Agents send events to the Wazuh manager over `1514/TCP`. Agent enrollment uses `1515/TCP`.
+2. **Forward and normalize.** The default Wazuh integration forwards alerts with a rule level of 12 or higher as JSON to the authenticated n8n HTTPS webhook. n8n normalizes the alert, extracts observables, and checks for duplicates.
+3. **Enrich and score.** For new alerts, n8n checks observables against MISP and runs applicable Cortex analyzers. It combines the enrichment results with the Wazuh rule level to calculate a score.
+4. **Decide and route.** The `Decision` node uses the score, analysis completeness, and asset inventory to select an outcome.
 
-Workflow overview screenshot: [Shuffle editor](../images/shuffle/06-shuffle-running.png). TheHive output screenshot: [test alerts](../images/thehive/06-thehive-running.png). Successful operation of specific enrichment providers requires validation of their corresponding workflow executions.
+| Outcome | Workflow action |
+|---|---|
+| `closed` | Record the reason in `SOC_Audit` and update the workflow counters. |
+| `analyst_review` | Create a TheHive alert for analyst investigation. |
+| `malicious` | Create a TheHive alert with the supporting evidence. |
+
+For alerts sent to TheHive, n8n applies TLP and PAP markings and attaches any eligible observables. The analyst decides whether to open a case.
+
+[Workflow runbook](../runbooks/n8n-triage.md) · [Design decisions](../decisions/0003-n8n-triage-workflow.md) · [End-to-end lab validation](../validation/poc-live-workflow.md)
 
 ## Ollama pilot
 
-The n8n worker sends a review packet with the TheHive alert fields, eligible observables and evidence references. The gateway restricts access to the configured n8n sources and verifies the bearer token. n8n validates the gateway's TLS certificate.
+Theb pilot runs in the n8n triage workflow. After `Build TheHive Alert`, n8n calls the `Ollama - TheHive Review` sub-workflow with the prepared alert, its observables, and the supporting evidence. The review adds a recommendation, evidence references, and a suggested next check to the TheHive alert.
 
-```mermaid
-sequenceDiagram
-    participant N as n8n worker
-    participant G as Private HTTPS gateway
-    participant O as Ollama API
-    N->>G: POST /api/chat with bearer token
-    G->>O: Forward review request
-    O-->>G: Model response
-    G-->>N: Response for validation
-```
+n8n connects to Ollama through a private HTTPS gateway restricted to configured n8n sources. The gateway requires a bearer token, and n8n validates its TLS certificate. The main instance uses `GET /api/tags` to test the credential and list available models. The worker uses `POST /api/chat` to request a review.
 
-The main n8n instance uses `GET /api/tags` to check the credential and list models. The worker calls `POST /api/chat` during review. Both services need access to the gateway and trust its certificate.
+The sub-workflow records review results in `SOC_LLM_Review` when it reaches the audit step. If the review is unavailable or invalid, n8n marks it `pending_review` and delivers the original alert with its eligible observables. The deterministic decision controls delivery, including when Ollama suggests a likely false positive.
 
-n8n records the review and adds it to the TheHive alert. An unavailable or invalid response is marked `pending_review` and the alert continues to TheHive. The pilot runs in a copy of the released n8n workflow. The deterministic outcome controls delivery, and the analyst decides whether to open a case.
+[Ollama deployment](../runbooks/ollama-deploy.md) · [Pilot workflow](../runbooks/n8n-triage.md#11-ollama-advisory-review) · [Manual replay](../runbooks/n8n-triage.md#manual-replay)
 
-[Ollama API setup](../runbooks/ollama-deploy.md) · [Pilot nodes and validation](../runbooks/n8n-triage.md#11-ollama-advisory-review)
+## Archived Shuffle workflow
+
+Shuffle was the SOAR engine in v0.1. The archived export and its test evidence are available for historical reference. [Shuffle archive](../../soar/shuffle/README.md) · [Original integration decision](../decisions/0001-wazuh-integration-shuffle.md)
 
 ## Key design decisions
 
-1. **Alert routing:** all Wazuh alerts (level ≥ 3) are sent to Shuffle; filtering, deduplication and enrichment happen in the workflow (ADR 0001).
-2. **Human-in-the-loop:** enrich, group and prioritize automatically; a human decides on response and escalation.
-3. **Case management:** use TheHive as the integration target; DFIR-IRIS was evaluated as an alternative and is no longer deployed.
-4. **Security:** do not store tokens, webhook URLs, API keys, private credentials or public IPs in the repository.
-5. **Clock alignment:** OPNsense NTP, DC and domain-member synchronization, and Linux time synchronization provide correlated event timestamps (see [Issue #5](https://github.com/Solivagantaeon/soc-automation-lab/issues/5)).
+- **Network isolation.** OPNsense filters traffic between the lab segments. Administrative access uses the management network or the WireGuard VPN.
+- **Credential handling.** Integrations use scoped credentials stored in deployment configuration. The repository contains sanitized examples. [Repository security policy](../../SECURITY.md)
+- **Clock alignment.** OPNsense NTP and host time synchronization keep event timestamps comparable across Windows, Linux, and the SOC services. [Time sync runbook](../runbooks/time-sync.md)
 
 ## Component reference
 
-Deployment, ports, independent health checks and troubleshooting are documented in the README of each component:
-
-| Stage | Component README |
+| Stage | Documentation |
 |---|---|
 | Detection | [Wazuh](../../detection/wazuh/README.md), [Sysmon](../../detection/sysmon/README.md), [Suricata](../../detection/suricata/README.md) |
 | SOAR | [n8n](../../soar/n8n/README.md) |
 | Enrichment | [Cortex](../../enrichment/cortex/README.md), [MISP](../../enrichment/misp/README.md) |
 | Advisory review | [Ollama](../../enrichment/ollama/README.md) |
-| Case management | [TheHive](../../case-management/thehive/README.md) |
+| Alert and case management | [TheHive](../../case-management/thehive/README.md) |
