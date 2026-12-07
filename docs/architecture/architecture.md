@@ -37,7 +37,7 @@ For alerts sent to TheHive, n8n applies TLP and PAP markings and attaches any el
 
 ## Ollama pilot
 
-Theb pilot runs in the n8n triage workflow. After `Build TheHive Alert`, n8n calls the `Ollama - TheHive Review` sub-workflow with the prepared alert, its observables, and the supporting evidence. The review adds a recommendation, evidence references, and a suggested next check to the TheHive alert.
+The pilot runs in the n8n triage workflow. After `Build TheHive Alert`, n8n calls the `Ollama - TheHive Review` sub-workflow with the prepared alert, its observables, and the supporting evidence. The review adds a recommendation, evidence references, and a suggested next check to the TheHive alert.
 
 n8n connects to Ollama through a private HTTPS gateway restricted to configured n8n sources. The gateway requires a bearer token, and n8n validates its TLS certificate. The main instance uses `GET /api/tags` to test the credential and list available models. The worker uses `POST /api/chat` to request a review.
 
