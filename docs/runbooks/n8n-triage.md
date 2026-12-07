@@ -1859,6 +1859,14 @@ The structured **Recommendation** field is advisory. `Escalate to a case now: Ye
 
 If `pending_review` appears, use the execution ID to open the child. Check `Full Candidate Fits?`, the raw Ollama output and `Record TheHive Review`. A `done_reason` of `length` means the model used its response budget. A connection error or JSON parsing error has a different cause. For a failed table insert, check the selected table and all eight mapped columns. The parent can still write the alert with fallback metadata while the child leaves no table row.
 
+### Manual replay
+1. In the triage workflow, open **Webhook → Output → JSON**. Use the pencil icon to edit the pinned output. Paste one of these files as the entire item array and select **Save**.
+   - [Conflicting DNS evidence](../../samples/alerts/wazuh/wazuh-109859-ollama-conflicting-dns.json)
+   - [Issue #55 replay](../../samples/alerts/wazuh/wazuh-31103-ollama-replay.json)
+2. For each run, set a fresh `id`, a synthetic `agent.id`, and the current event timestamp. Keep the fixture's rule ID.
+3. Select **Execute workflow**. Inspect **Decision**, the Ollama sub-workflow, **Prepare TheHive Handoff**, and **Create an alert** in the saved execution.
+4. Find the alert in TheHive by `sourceRef`. Check the `[OLLAMA REVIEW]` block and compare the **Observables** tab with `thehive_observables`. Confirm the review row in `SOC_LLM_Review`, then unpin the Webhook output.
+
 ### Lab results
 
 These results and screenshots come from the 22–23 November 2026 pilot. 
