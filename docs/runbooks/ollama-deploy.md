@@ -1,6 +1,6 @@
 # Runbook: Connect Ollama to n8n
 
-Theadvisory review calls Ollama through a private HTTPS gateway. Start with the v1.0 n8n deployment. The pilot used Ollama `0.40.17` and `qwen2.5:1.5b`. [n8n deployment](n8n-deploy.md) · [Triage workflow](n8n-triage.md#11-ollama-advisory-review)
+The advisory review calls Ollama through a private HTTPS gateway. Start with the v1.0 n8n deployment. The pilot used Ollama `0.40.17` and `qwen2.5:1.5b`. [n8n deployment](n8n-deploy.md) · [Triage workflow](n8n-triage.md#11-ollama-advisory-review)
 
 ## 1. Install Ollama on Windows
 
