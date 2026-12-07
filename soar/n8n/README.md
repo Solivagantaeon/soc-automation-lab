@@ -55,6 +55,7 @@ Only Caddy publishes ports. PostgreSQL, Redis and n8n itself are not reachable f
 |---|---|
 | [`deploy/`](deploy/) | `compose.yml`, `Caddyfile` and `make-env.sh` (generates `.env` on the VM) |
 | [`nodes/`](nodes/) | Code node scripts and [`score-config.json`](nodes/score-config.json). Script names omit version numbers. The headers identify the nodes and Git records earlier versions. |
+| [`nodes/ollama/`](nodes/ollama/) | Code nodes for the advisory review pilot |
 | [`workflows/`](workflows/) | [SOC alert triage](workflows/soc-wazuh-alert-triage.json) and [queue smoke test](workflows/soc-queue-smoke-test.json) |
 
 ## Deployment

@@ -8,6 +8,8 @@ Samples are grouped by format:
 | `wazuh/` | Wazuh alert JSON, as stored in the indexer | Detection evidence, MISP lookup tests |
 | `shuffle-integration/` | Payload sent by the Wazuh `shuffle` integration (`all_fields` envelope) | Replaying alerts to the v0.1 Shuffle webhook |
 
+The Ollama samples in `wazuh/` are one-item arrays for the [manual workflow replay](../../docs/runbooks/n8n-triage.md#manual-replay). Paste them into the pinned Webhook output.
+
 Alerts and source logs (synthetic, or real lab alerts after anonymisation), used to test the pipeline without generating real traffic.
 Real alerts: anonymise them first, then upload the cleaned copy.
 

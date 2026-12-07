@@ -1,0 +1,40 @@
+[
+  {
+    "id": "ollama-escalation-guard-20261123-b67f4a20",
+    "timestamp": "2026-11-23T14:55:20Z",
+    "rule": {
+      "id": "109859",
+      "level": 12,
+      "description": "Synthetic DNS activity from an unexpected lab process",
+      "groups": [
+        "soc-lab-test",
+        "dns"
+      ],
+      "firedtimes": 2
+    },
+    "agent": {
+      "id": "969",
+      "name": "SOC-OLLAMA-REVIEW-TEST-09",
+      "ip": "10.254.0.169"
+    },
+    "manager": {
+      "name": "wazuh-lab"
+    },
+    "decoder": {
+      "name": "json"
+    },
+    "location": "soc-ollama-escalation-guard-test",
+    "data": {
+      "domain": "example.com",
+      "srcip": "10.254.0.169",
+      "win": {
+        "eventdata": {
+          "image": "C:\\Lab\\dns-probe.exe",
+          "commandLine": "C:\\Lab\\dns-probe.exe --host example.com",
+          "user": "SOC-LAB\\svc-dns-test"
+        }
+      }
+    },
+    "full_log": "Synthetic lab alert. A test workstation generated repeated DNS requests to example.com from dns-probe.exe."
+  }
+]

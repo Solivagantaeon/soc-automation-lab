@@ -1,0 +1,38 @@
+[
+  {
+    "id": "repo-55-manual-20261123-e1c4d786",
+    "timestamp": "2026-11-23T15:02:00.000Z",
+    "rule": {
+      "id": "31103",
+      "level": 7,
+      "description": "SQL injection attempt.",
+      "firedtimes": 1,
+      "groups": [
+        "web",
+        "accesslog",
+        "attack",
+        "sql_injection",
+        "soc-lab-test"
+      ]
+    },
+    "agent": {
+      "id": "968",
+      "name": "SOC-LIN-01-REPLAY",
+      "ip": "10.10.10.100"
+    },
+    "manager": {
+      "name": "wazuh-lab"
+    },
+    "decoder": {
+      "name": "web-accesslog"
+    },
+    "location": "/var/log/apache2/access.log",
+    "data": {
+      "protocol": "GET",
+      "srcip": "10.10.30.100",
+      "id": "404",
+      "url": "/index.php?marker=repo-55-manual"
+    },
+    "full_log": "10.10.30.100 - - [23/Nov/2026:15:02:00 +0000] \"GET /index.php?marker=repo-55-manual HTTP/1.1\" 404 0"
+  }
+]

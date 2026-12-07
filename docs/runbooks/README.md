@@ -7,4 +7,5 @@ Step-by-step instructions for installing, configuring or fixing something in the
 - `misp-in-thehive.md` - configuring MISP in TheHive
 - `sysmon-deploy.md` - deploying Sysmon with sysmon-modular
 - `n8n-deploy.md` - deploying the n8n SOAR VM on Proxmox (queue mode, HTTPS behind Caddy)
+- `ollama-deploy.md` - standalone Windows checks, HTTPS gateway requirements and the n8n credential.
 
