@@ -1,32 +1,34 @@
 # Lab setup
 
-Single-host lab on **Proxmox VE 9.2**. Firewall/router: **OPNsense** with VLAN-aware bridge. All addresses below are private lab ranges.
+The core SOC lab for v1.0 runs on a single **Proxmox VE 9.2** host. **OPNsense** routes and filters traffic on the VLAN-aware bridge. The addresses below are private lab ranges.
 
 ## Networks
 
 | Segment | VLAN | Subnet | Role |
 |---|---|---|---|
-| VICTIM | 10 | 10.10.10.0/24 | AD domain, Windows endpoints |
-| SOC | 20 | 10.10.20.0/24 | SOC tooling, internal DNS (`.lab`) |
-| ATTACK | 30 | 10.10.30.0/24 | Kali Linux |
-
+| Management | — | `10.10.99.0/24` | Proxmox and OPNsense administration |
+| VICTIM | 10 | `10.10.10.0/24` | AD domain and monitored endpoints |
+| SOC | 20 | `10.10.20.0/24` | SOC tooling, internal DNS (`.lab`) |
+| ATTACK | 30 | `10.10.30.0/24` | Kali lab tests |
+| VPN | — | `10.10.250.0/24` | WireGuard access for administrators |
 
 ## Hosts
 
 | Host | Address | Software |
 |---|---|---|
-| SOC-DC01 | 10.10.10.200 | Windows Server (AD DS, DNS), Sysmon + sysmon-modular, Wazuh agent |
-| SOC-WIN10-01 | 10.10.10.150 | Windows 10, Sysmon, Wazuh agent |
-| SOC-WIN11-AI | 10.10.10.171 | Windows 11, Sysmon, Wazuh agent |
-| SOC-LIN-01 | 10.10.10.100 | Ubuntu 24.04 (Linux endpoint), Wazuh agent — see [runbook](../docs/runbooks/linux-agent.md) |
+| SOC-DC01 | `10.10.10.200` | Windows Server (AD DS, DNS), Sysmon + sysmon-modular, Wazuh agent |
+| SOC-WIN10-01 | `10.10.10.150` | Windows 10, Sysmon, Wazuh agent |
+| SOC-WIN11-AI | `10.10.10.171` | Windows 11, Sysmon, Wazuh agent |
+| SOC-LIN-01 | `10.10.10.100` | Ubuntu 24.04, Wazuh agent. See the [Linux agent runbook](../docs/runbooks/linux-agent.md). |
 | Kali | VLAN 30 | Kali Linux |
-| Wazuh | 10.10.20.243 | Wazuh 4.14 (manager, indexer, dashboard) |
-| MISP | 10.10.20.50 | MISP (misp-docker) on Ubuntu 24.04 |
-| Shuffle | 10.10.20.245 | Shuffle SOAR |
-| TheHive + Cortex | 10.10.20.247 | TheHive 5.8.0, Cortex 4.1.0 (StrangeBee docker, `testing` profile) |
-| Splunk | 10.10.20.252 | Splunk (comparison) |
+| Wazuh | `10.10.20.243` | Wazuh 4.14.9 (manager, indexer, dashboard) |
+| n8n | `n8n.lab`, `10.10.20.249` in the base deployment | Docker Compose with HTTPS and a queue worker |
+| MISP | `10.10.20.50` | MISP (misp-docker) on Ubuntu 24.04 |
+| TheHive + Cortex | `10.10.20.247` | TheHive 5.8.0, Cortex 4.1.0 (StrangeBee Docker, `testing` profile) |
+| Shuffle | `10.10.20.245` (v0.1 deployment) | Archived SOAR integration |
+| Splunk | `10.10.20.252` | Splunk (comparison) |
 
-Suricata runs on OPNsense; its alerts are shipped to Wazuh by a Wazuh agent on the firewall.
+Suricata runs on OPNsense. A Wazuh agent on the firewall ships its alerts to Wazuh.
 
 ### Ollama integration
 
@@ -52,7 +54,7 @@ The infrastructure is divided into isolated network segments to simulate a reali
 
 1. **Event Collection:** Windows Sysmon, Linux system logs, and OPNsense Suricata generate security telemetry.
 2. **Detection:** Wazuh collects, analyzes, and correlates security events.
-3. **Automation:** Shuffle receives Wazuh alerts through a webhook and executes automated workflows.
+3. **Automation:** n8n receives Wazuh alerts through a webhook and executes automated workflows.
 4. **Enrichment:** Cortex analyzers and MISP provide threat intelligence and additional context for detected observables.
 5. **Incident Management:** TheHive supports alert triage, investigation, and case management.
 
